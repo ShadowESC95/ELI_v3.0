@@ -138,6 +138,8 @@ class TabsMixin:
         menu.clear()
         try:
             listed = offers()
+            from eli.bundles import work
+            work.offer()   # an add-on put here while ELI is open can be asked for at once
         except Exception:
             log.warning("the list of bundles could not be read", exc_info=True)
             listed = []

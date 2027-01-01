@@ -142,7 +142,10 @@ _READS_NAMED = frozenset(("", "CHAT", "ANSWER", "NOOP", "UNKNOWN", "HELP", "TIME
 def changes_something(action: Any) -> bool:
     """Whether carrying this action out changes anything: the machine, an app, a file, what is
     playing, what ELI is set to. Reading and reporting does not."""
+    from eli.execution.effectors.registry import facets_of
     name = str(action or "").strip().upper()
+    if facets_of(name).get("effect") == "observe-only":
+        return False
     return not (name in _READS_NAMED or name.startswith(_READS_START) or name.endswith(_READS_END))
 
 

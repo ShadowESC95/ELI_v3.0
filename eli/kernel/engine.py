@@ -783,6 +783,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _cap_err:
             log.debug(
     f"[COGNITIVE] Capability manifest update failed (non-fatal): {_cap_err}")
+        try:   # after the manifest, which lists ELI's own actions and not this computer's add-ons'
+            from eli.bundles.work import offer
+            offer()
+        except Exception:
+            log.warning("the add-ons' work could not be offered", exc_info=True)
 
     def get_persona(self) -> str:
         """Return the current ELI persona string."""

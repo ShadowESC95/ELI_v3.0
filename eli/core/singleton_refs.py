@@ -37,8 +37,8 @@ def none_refs_lost_per_qt_call(samples: int = 2000) -> float:
     machine with no display; Windows and macOS always have their own platform)."""
     if not applies():
         return 0.0
-    from eli.utils.platform_compat import freedesktop
-    if freedesktop() and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    from eli.utils.platform_compat import has_screen
+    if not has_screen():
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel
     app = QApplication.instance() or QApplication([])  # noqa: F841 - must exist for widgets

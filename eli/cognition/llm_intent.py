@@ -468,6 +468,9 @@ def parse_with_llm(text: str, context: str = "", like: str = "", *, meaning_firs
         args = parsed.get("args")
         if not isinstance(args, dict):
             args = {}
+        if facets_of(action).get("details"):
+            read = _details(action, prompt, text, _open)
+            args, held = (args, held) if read is None else (read, True)
         if not held or facets_of(action).get("takes") is None:
             args = normalize_args(args)
         args = action_values.as_said(action, args, text, _open)
@@ -498,6 +501,22 @@ def parse_with_llm(text: str, context: str = "", like: str = "", *, meaning_firs
         log.debug(f"[LLM_INTENT] resolve failed: {e}")
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5,
                 "meta": {"matched_by": "llm_intent.failed"}}
+
+
+def _details(action: str, asked: str, text: str, before: str) -> Optional[Dict[str, Any]]:
+    """The arguments of an action already picked, read from the message with what each of them means in view: first those it
+    cannot do without, which a small model else passed over. One that only repeats its own meaning,
+    or that could be left out and shares no word with the message, was not said. None when the model gave no answer."""
+    system = ("You read what a message says about one action ELI was asked to do. Give each argument the message gives, in "
+              "the message's own words, or as one of the words listed for it where some are listed. Leave out what the message "
+              'does not say. Output ONE JSON object: {"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTION:\n'
+              + _catalogue_prompt_lines([action], with_args=True))
+    said, held = _decide(asked, system, _action_grammar([action], own_step=True), _answer_room([action], text, before))
+    if not held or not isinstance((said or {}).get("args"), dict):
+        return None
+    takes, needs, heard = facets_of(action)["takes"], facets_of(action).get("needs") or (), f"{text}\n{before}"
+    return {k: v for k, v in said["args"].items() if str(v).strip().casefold() != takes.get(k, "").casefold() and (
+        k in needs or not isinstance(v, str) or action_values.is_said(v, heard) or action_values.is_said(v, takes.get(k, "")))}
 
 
 def _sure_of(answer: Dict[str, Any]) -> float:

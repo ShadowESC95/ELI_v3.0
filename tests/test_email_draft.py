@@ -51,6 +51,7 @@ def test_it_opens_filled_in_and_is_never_said_to_be_sent(tmp_path, monkeypatch, 
         at.write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
         at.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("DISPLAY", ":99")
     out = execute("WRITE_EMAIL", {"to": "Anna, anna@example.com", "subject": "Tides", "body": "High at nine."})
     assert out["ok"] is bool(program) and out["sent"] is False and "High at nine." in out["response"]
     until = time.time() + 10

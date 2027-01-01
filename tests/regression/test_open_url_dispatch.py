@@ -6,6 +6,7 @@ def test_open_url_helper_accepts_bare_domain(monkeypatch):
 
     opened = {}
 
+    monkeypatch.setenv("DISPLAY", ":99")
     monkeypatch.setattr("shutil.which", lambda name: None)
     monkeypatch.setattr(
         "webbrowser.open",
@@ -118,6 +119,7 @@ def test_words_to_find_on_a_site_are_searched_for_on_that_site(monkeypatch):
     """"open otters on example.net" opened the site and dropped "otters"."""
     ex = importlib.import_module("eli.execution.effectors.apps_windows")
     opened = []
+    monkeypatch.setenv("DISPLAY", ":99")
     monkeypatch.setattr("shutil.which", lambda name: None)
     monkeypatch.setattr("webbrowser.open", lambda url, new=2: opened.append(url) or True)
     res = ex._eli_open_url_action("example.net", query="otters")

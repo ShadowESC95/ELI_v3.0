@@ -98,6 +98,12 @@ def report(done: int, total: int, stage: str = "") -> None:
         runner.report(jid, done, total, stage)
 
 
+def stop_asked() -> bool:
+    """Whether the job running on this thread was asked to stop: a job that can stop half way looks here."""
+    job = getattr(_running, "job", None)
+    return bool(job and (job[0].get(job[1]) or {}).get("meta", {}).get("stop"))
+
+
 def _tunable(key: str) -> int:
     from eli.core.cognition_tunables import get_tunable
     return get_tunable(key)
@@ -187,7 +193,7 @@ class BackgroundTasks:
                 t.result = res
                 t.finished = time.time()
                 if isinstance(res, dict) and res.get("ok") is False and res.get("skipped"):
-                    t.status = "skipped"
+                    t.status = "cancelled" if t.meta.get("stop") else "skipped"
                     t.note = str(res.get("said") or res.get("reason") or "it was not run")[:500]
                 elif isinstance(res, dict) and res.get("ok") is False:
                     t.status = "failed"
@@ -379,8 +385,9 @@ class BackgroundTasks:
                 t.finished = time.time()
                 self._forget_persisted(t)
                 return True
+            t.meta["stop"] = True
             t.note = (t.note + " | cancel requested").strip(" |")
-            return False
+            return bool(t.meta.get("stoppable"))
 
     def wait(self, jid: int, timeout: Optional[float] = None) -> Optional[Dict[str, Any]]:
         """Block until a task finishes (used by tests / synchronous callers)."""

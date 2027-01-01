@@ -687,10 +687,16 @@ def _is_app_handled_uri(url: str) -> bool:
     return False
 
 
+def has_screen() -> bool:
+    """Whether a program started here has a screen to open on. A freedesktop machine can be without one (a server, a
+    login from elsewhere): an editor handed a file there crashed, and the file was called opened."""
+    return not freedesktop() or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
 def open_app_uri(uri: str) -> bool:
     """Open a URI via the OS default handler (xdg-open/gio/open), not a browser tab."""
     u = str(uri or "").strip()
-    if not u:
+    if not u or not has_screen():
         return False
     if freedesktop():
         return any(find_program(opener[0]) and detach(opener) for opener in (["xdg-open", u], ["gio", "open", u]))
@@ -706,7 +712,7 @@ def open_app_uri(uri: str) -> bool:
 def open_url(url: str) -> bool:
     """Open a URL in the default browser. Cross-platform."""
     u = str(url or "").strip()
-    if not u:
+    if not u or not has_screen():
         return False
 
     if _is_app_handled_uri(u):
@@ -780,7 +786,7 @@ def open_file(path: str | Path) -> bool:
         return start_file(path)
     if MACOS:
         return bool(detach(["open", path]))
-    return bool(find_program("xdg-open") and detach(["xdg-open", path]))
+    return bool(has_screen() and find_program("xdg-open") and detach(["xdg-open", path]))
 
 
 def _applescript_text(text: str) -> str:

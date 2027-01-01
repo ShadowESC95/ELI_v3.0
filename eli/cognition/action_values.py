@@ -81,7 +81,7 @@ def as_said(action: str, args: Dict[str, Any], text: str, before: str = "") -> D
         elif words.startswith("how long"):
             value = _length(value, text, 60 if key == "minutes" else 1)
         elif words.startswith("the place"):
-            value = value if _is_said(value, f"{text}\n{before}") else None
+            value = value if is_said(value, f"{text}\n{before}") else None
         elif words.startswith("the day,"):
             value = day_said(text)
         elif words in ("the time", "the new time"):
@@ -120,6 +120,6 @@ def _time(key: str, value: Any, text: str, with_day: bool) -> Dict[str, Any]:
     return {key: f"at {said['time']} {day}".strip() if len(clocks) == 1 else value}
 
 
-def _is_said(value: Any, said: str) -> bool:
+def is_said(value: Any, said: str) -> bool:
     heard = re.findall(r"\w+", said.lower())
     return any(get_close_matches(word, heard, n=1) for word in re.findall(r"\w+", str(value).lower()))

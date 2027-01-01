@@ -49,7 +49,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             plugins for weather" is the plugin search, not the web)
   effect    what carrying it out by itself does, for the approval engine (runtime/approval_engine.ACTION_CLASSES),
             where its reading name does not say it: "external-network" asks the web, "memory-write" adds to
-            ELI's own memory, "self-modification" changes ELI (planning/goal_execution.classify_action)
+            ELI's own memory, "self-modification" changes ELI (planning/goal_execution.classify_action), "observe-only"
+            reads (an add-on's action, whose name says nothing of it)
   takes     {"path": "the file", ...}: the arguments its handler reads, each in a person's words, the main one
             first; {} when it takes none. The model can name no other (cognition/llm_intent) and an MCP client is told
             them
@@ -59,6 +60,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             the user named (system/named_files.as_said)
   needs     ("path", "content"): those of them it can do nothing without: a step ELI plans for itself has them, and
             the window asks for them
+  details   True: once picked, its arguments are read from the message in a look of their own, with what each means in
+            front of the model (cognition/llm_intent): an add-on's work is nothing a model has met
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -73,7 +76,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "by_name", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs", "many", "makes")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "by_name", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs", "many", "makes", "details")
 _SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()
@@ -113,6 +116,13 @@ def register(action: str, fn: Handler, **facets: Any) -> None:
         declare(action, **facets)
     else:
         _VERSION[0] += 1
+
+
+def withdraw(action: str) -> None:
+    """Take back an action that is no longer there (an add-on that was removed)."""
+    for held in (_HANDLERS, _DECLARED, CATALOGUE):
+        held.pop(_key(action), None)
+    _VERSION[0] += 1
 
 
 def handler(action: str, **facets: Any) -> Callable[[Handler], Handler]:
@@ -253,4 +263,4 @@ class SupportedActions(Sequence):
 
 
 __all__ = ["Handler", "register", "handler", "get", "registered_actions", "declare", "facets_of",
-           "with_facet", "Declared", "SupportedActions", "CATALOGUE", "FACETS"]
+           "with_facet", "withdraw", "Declared", "SupportedActions", "CATALOGUE", "FACETS"]
