@@ -28,8 +28,8 @@ STAGING="$(find "$WORK" -maxdepth 1 -type d -name "${APP_NAME}-*-linux-portable"
 cp -a "$STAGING/." "$APPDIR/"
 rm -rf "$STAGING"
 
-ICON="$APPDIR/packaging/desktop/Eli_Icon.png"
-[ -f "$ICON" ] || ICON="$ROOT/packaging/desktop/Eli_Icon.png"
+ICON="$APPDIR/packaging/desktop/eli-256.png"
+[ -f "$ICON" ] || ICON="$ROOT/packaging/desktop/eli-256.png"
 [ -f "$ICON" ] || ICON="$ROOT/blueprints/eli_logo2.png"
 
 # Quoted heredoc: nothing below expands at build time. The install and upgrade of the per-user copy

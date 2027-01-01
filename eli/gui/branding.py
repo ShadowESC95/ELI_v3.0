@@ -9,6 +9,7 @@ from typing import Optional
 APP_NAME = "ELI v3.0"
 ICON_NAME = "eli-v3"
 _ICON_REL_CANDIDATES = (
+    "packaging/desktop/eli-512.png",  # square and sharp; Eli_Icon.png is 175x157
     "packaging/desktop/Eli_Icon.png",
     "blueprints/Eli_Icon.png",
 )
@@ -32,10 +33,15 @@ def source_icon_path(root: Optional[Path] = None) -> Optional[Path]:
     return None
 
 
-def _square_png_bytes(src: Path, size: int, *, maskable: bool = False) -> bytes:
+def square_png_bytes(src: Path, size: int, *, maskable: bool = False) -> bytes:
+    """The picture as a square PNG: a square one fills it, any other is centred with room around it."""
     from PIL import Image
 
     im = Image.open(src).convert("RGBA")
+    if im.width == im.height:
+        buf = io.BytesIO()
+        im.resize((size, size), Image.LANCZOS).save(buf, format="PNG")
+        return buf.getvalue()
     bg = (6, 20, 31, 255) if maskable else (0, 0, 0, 0)
     pad = 0.72 if maskable else 0.88
     canvas = Image.new("RGBA", (size, size), bg)
@@ -59,12 +65,12 @@ def write_packaged_icons(root: Optional[Path] = None) -> Path:
     out_dir = base / "packaging" / "desktop"
     out_dir.mkdir(parents=True, exist_ok=True)
     for size in (48, 128, 256):
-        (out_dir / f"eli-{size}.png").write_bytes(_square_png_bytes(src, size))
+        (out_dir / f"eli-{size}.png").write_bytes(square_png_bytes(src, size))
     ico_path = out_dir / "Eli_Icon.ico"
     from PIL import Image
 
     _ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    master = Image.open(io.BytesIO(_square_png_bytes(src, 256))).convert("RGBA")
+    master = Image.open(io.BytesIO(square_png_bytes(src, 256))).convert("RGBA")
     master.save(ico_path, format="ICO", sizes=_ICO_SIZES)
     return ico_path
 
@@ -79,10 +85,10 @@ def install_linux_theme_icon(root: Optional[Path] = None) -> str:
     for size in (48, 128, 256):
         dest_dir = theme_base / f"{size}x{size}" / "apps"
         dest_dir.mkdir(parents=True, exist_ok=True)
-        (dest_dir / f"{ICON_NAME}.png").write_bytes(_square_png_bytes(src, size))
+        (dest_dir / f"{ICON_NAME}.png").write_bytes(square_png_bytes(src, size))
     scalable = theme_base / "scalable" / "apps"
     scalable.mkdir(parents=True, exist_ok=True)
-    (scalable / f"{ICON_NAME}.png").write_bytes(_square_png_bytes(src, 512))
+    (scalable / f"{ICON_NAME}.png").write_bytes(square_png_bytes(src, 512))
     return ICON_NAME
 
 

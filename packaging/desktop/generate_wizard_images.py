@@ -27,7 +27,7 @@ except ImportError:
     sys.exit("Pillow required: pip install pillow")
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "eli-256.png"
+SOURCE = HERE / "eli-512.png"
 
 BACKDROP = (0, 16, 21)
 VIGNETTE_FLOOR = 0.55
