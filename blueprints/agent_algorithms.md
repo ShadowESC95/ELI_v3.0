@@ -1,9 +1,5 @@
 # ELI Agent Algorithms — what each of the 15 agents actually computes
 
-> **Updated 2026-09-30.** Orchestrator runs for all CHAT modes; bus composed at S06.
-> `_aggregate_confidence` and `critic`'s corroboration score both gained a query-relevance
-> term (ported from v2).
-
 **The DAG structures the reasoning steps; retrieval (RAG) pulls the raw information during
 those steps:**
 
@@ -34,10 +30,10 @@ algorithm → an `AgentResult(ok, confidence, data)`. The bus runs them in
 **topological layers** with **per-agent hard timeouts**, then `_aggregate_confidence`
 fuses them: `contribution = evidence_quality × evidence_density × learned
 calibration × query relevance`, single-agent-capped, corroboration-bonused. The
-query-relevance term (2026-09-30, ported from v2, distinct from the per-agent gate
+query-relevance term (distinct from the per-agent gate
 above) is `relevance_gate(term_overlap(user_input, representative_text))` — a fluent,
-evidence-dense result with nothing to do with what was actually asked no longer
-scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables it.
+evidence-dense result with nothing to do with what was actually asked does not
+score as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables it.
 
 ---
 
@@ -83,7 +79,7 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 
 ### 7. `plugin` — plugin effector  · 6.0s
 - **Gate:** `action ∈ PLUGIN_ACTIONS` (ADD_EVENT, LIST_EVENTS, REMOVE_EVENT). An action is run by one
-  agent only: GET_WEATHER is `system`'s (it was in both sets, so every weather request ran twice).
+  agent only: GET_WEATHER is `system`'s.
 - **Algorithm:** `execute(action, args)` into the plugin layer; silent skip
   otherwise.
 
@@ -125,7 +121,7 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 - **Gate:** non-empty KG.
 - **Algorithm:** `context_for_prompt(query)` over `kg_entities`/`kg_relations`
   (FTS5 fuzzy entity match + relation context). **DAG edge `memory → knowledge_graph`:**
-  it now seeds the query with `intent["_upstream"]["memory"]` hits (topological
+  it seeds the query with `intent["_upstream"]["memory"]` hits (topological
   layering), so the graph lookup is conditioned on what memory just surfaced.
 
 ### 15. `critic` — second-tier verifier (corroboration check)  · 2.0s
@@ -134,8 +130,7 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 - **Algorithm:** the one bus agent that reasons over **other agents' output**
   (`intent["_upstream"]`) rather than the raw query — **deterministic, no LLM**. It pulls the
   representative text each retriever surfaced this turn, measures **pairwise term agreement**,
-  and emits a **corroboration-vs-contradiction** signal. Corroboration alone isn't enough
-  (2026-09-30, ported from v2): two sources can agree strongly with EACH OTHER while both being
+  and emits a **corroboration-vs-contradiction** signal. Corroboration alone isn't enough: two sources can agree strongly with EACH OTHER while both being
   off-topic for what was actually asked, so on the non-contradiction branch, agreement is
   additionally discounted by how well the sources match the *query* (`relevance_gate` over
   their average `term_overlap(user_input, text)`), not just each other. **DAG edges:** depends on
@@ -162,19 +157,14 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 
 ## Not built
 
-1. **Bias/verification agent as an explicit DAG layer.** ✅ **Shipped** — this is now the
-   `critic` agent (#15 above): it depends on the retrievers (`memory`/`system`/
-   `knowledge_graph`) and runs *after* them as a topological layer — literally "search →
-   summarize → **check for corroboration/contradiction**" — feeding the grounding signal.
-   (Originally proposed here as future work; now built.)
-2. **A `web` retriever agent** (WEB_SEARCH as a first-class RAG node) so external
+1. **A `web` retriever agent** (WEB_SEARCH as a first-class RAG node) so external
    retrieval joins memory/KG/file_code in the same layer, with the verify layer
    cross-checking sources.
 2. **Calibration-aware selection.** The bus already learns per-(agent,action)
    calibration; feed it back into *selection* so chronically-zero agents are
    dropped from the DAG for that action (closes the learned-trust/unlearned-
    selection gap noted in `orchestration_and_agents.md`).
-4. **Bus↔coding bug-memory unification.** The coding engine's `bug_memory` and the
+3. **Bus↔coding bug-memory unification.** The coding engine's `bug_memory` and the
    agents' `self_improvement` failure log are two halves of one "what went wrong
    and how we fixed it" store — merging them gives ELI a single experiential
    memory across chat and code.

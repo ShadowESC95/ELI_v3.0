@@ -40,7 +40,7 @@ A client that never says hello is a version 1 client and gets exactly what versi
 
 Version 2's capabilities, as `GET /v1/world/protocol` lists them: `world-state`, `room-events`,
 `scene`, `say`, `building`, `undo`, `own-room`, `mind`, `props`, `pictures`, `models`, `games`,
-`thoughts`, `books`, `evidence`, `kept-records`.
+`thoughts`, `books`, `evidence`, `kept-records`, `asks`.
 
 ## Routes
 
@@ -103,9 +103,7 @@ Plain text on purpose: it reads the same to any model.
 ### The headset and the cards
 
 ELI VR and the runtime driving the headset draw on the same card ELI loads its model onto, and take
-more as they go (a room's textures, the desktop's layer, the compositor's swapchains). A plan made
-from what was free before they started left them nothing: the first reply failed inside CUDA and
-took ELI with it. So, while a body is in the rooms, what its programs hold on each card is measured
+more as they go (a room's textures, the desktop's layer, the compositor's swapchains). So, while a body is in the rooms, what its programs hold on each card is measured
 (`eli/core/load_plan.py`, `note_xr_footprint`, no more often than a scene stays fresh) and the most
 seen on each card is kept in `runtime/gpu_xr.json`; a plan made while a body is here or on its way
 (`eli/bundles.body_expected`) leaves that much free on the card, less what they hold already, and
@@ -121,12 +119,12 @@ ELI can put things in its rooms, move and change them, take them away, and, in t
 its own, set the sky, the ground, the light and the mist.
 
 - **The vocabulary is small and closed.** Ops: create, move, change, remove, room, note, undo.
-  Sixteen shapes, five skies, eight grounds, named colours or `#rrggbb`. Positions are metres from
+  Twenty shapes, five skies, eight grounds, named colours or `#rrggbb`. Positions are metres from
   the middle of the room's floor, `[right, up, forward]`. What comes in loosely worded is put right
   where it can be, and refused with the reason where it cannot.
 - **Every edit is a world action.** It goes through `EliWorldAutonomyEngine.ingest_event` as a
   `world_edit` event, is classified by `EliWorldPolicy`, written to the provenance ledger with who
-  asked, and applied to the world state. `alter_object` is a new free action beside `alter_room`.
+  asked, and applied to the world state. `alter_object` and `alter_room` are free actions.
 - **A name is not an action.** What the policy reads is what an action does. What a thing is called
   and what it means ride in the event, so a thing may be called "Cloud" though the policy blocks the
   word in an action. The ledger keeps both.
@@ -219,22 +217,22 @@ Every action the executor runs reaches the world through `fire_tool_result_event
 as `task_completed` (which eases repair pressure and doubt), a failure as `error_detected` with what
 went wrong. A chat reply is not a tool.
 
-`POST /v1/world/compose` answers the oldest urge, or with none, asks ELI from its mindset alone.
+`POST /v1/world/compose` answers the moment ELI is most curious about, or with none, asks ELI from its mindset alone.
 
 ## Games (`eli/world/games.py`)
 
 A game is things ELI made with rules attached. "Let's play a game", "set up a catch game", "hide
 something for me to find" on `/v1/world/say` (or `PLAY_GAME` from the desktop, when the sentence
-names the rooms or a body is present) has `games.compose(text, scene)` ask the model once, held by a
-grammar to one game: a name, a kind, a goal, one to four kinds of piece (a shape or a real thing,
-colour, size, glow, tag), for sorting a mat per tag, a count, seconds, a pace, for targets a motion,
-and the lines ELI says at the start, a hit, a miss and the end. The prompt carries the room, where
-the user stands, what is on ELI's mind (`composer.mindset`) and how the last five games went. A kind
-the user named holds the grammar to it.
+names the rooms or a body is present) has `games.compose(text, scene)` set one at once. `games.quick` builds it by rules:
+the kind named, the last kind for "again", else the least played; `FIRST` for the first of a kind, then a step harder when
+the last one went well and kinder when it did not; the room's light as its colour. ELI's words (its name, its goal, the lines
+at the start, a hit, a miss and the end) come from the model in the background and are put on the game when they are ready;
+with no model there are no words.
 
-- **Five mechanics**: `targets` (pieces come up one after another; hit them), `catch` (they come
+- **Six kinds**: `targets` (pieces come up one after another; hit them), `catch` (they come
   down; catch them), `sort` (pieces of two or more tags onto the mat with their tag), `order` (the
-  lights flash in a sequence; repeat it), `hide` (one piece hidden each round; find it).
+  lights flash in a sequence; repeat it), `hide` (one piece hidden each round; find it),
+  `range` (targets with three rings, and six arms on a table to hit them with).
 - **Set in the room as things.** `games.layout` puts each piece where it starts (targets and catches
   round the user inside the room, a sorting row before the user with the mats to either side, an
   arc of lights, a hidden piece away from the user), and the game goes through `building.apply` as

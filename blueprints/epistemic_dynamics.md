@@ -1,16 +1,11 @@
 # Epistemic dynamics: what ELI's figures mean, and whether they are borne out
 
-ELI had many quantities in 0..1 called confidence that meant different things: how surely a sentence
-was routed, how much an agent brought back, how good a reply looked, how far several samples agreed,
-how strong a memory still was. The equation audit of October 2026 (the three documents in the owner's
-keeping: the audit, the roadmap and the thoughts on it) found the mathematics mostly sound and the
-*meanings* overloaded: a ranking score, an evidence priority, a classifier margin and a chance of being
-right all lived in the same nominal range. This is the programme that answered it, equation by
-equation: keep the simple mathematics that was right (half-life decay, reciprocal rank fusion, cosine,
-circular time, HMAC chains), and replace the places where a hand-made index stood in for uncertainty,
-evidence dependence or memory dynamics with a form that can be measured against what happens.
+Many of ELI's quantities lie between 0 and 1 and mean different things: how surely a sentence was routed, how much an agent
+brought back, how good a reply looked, how far several samples agreed, how strong a memory still is. Each has its own meaning
+here, and the ones that claim a chance are measured against what happens. The tables say what each was before the change of
+October 2026 and what it is.
 
-The spine, as the thoughts put it:
+The order of it:
 
     observation → evidence → belief → prediction → error → learning → memory
 

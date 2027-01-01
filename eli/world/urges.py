@@ -134,7 +134,7 @@ def _settle(urge: Dict[str, Any]) -> None:
 
 def act(scene: Optional[Dict[str, Any]] = None, *,
         generate: Optional[Callable[[str], Any]] = None) -> Optional[Dict[str, Any]]:
-    """Let ELI make something of the oldest urge. None when nothing is waiting.
+    """Let ELI make something of the moment it is most curious about. None when nothing is waiting.
     If the model is not there the urge is kept for when it is."""
     from eli.world import composer
     pending = waiting()

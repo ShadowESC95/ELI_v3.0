@@ -1,46 +1,46 @@
 # ELI Perception — Vision, Voice, Wake Word, Tone, OS Control
 
-`eli/perception/` (33 files). ELI's senses and hands: local vision, speech-to-text,
+`eli/perception/`. ELI's senses and hands: local vision, speech-to-text,
 text-to-speech, **conversation mode**, a **self-trained wake-word detector**, a **voice-profile/tone**
 subsystem, and OS control. All local, no APIs, no third-party accounts.
 
 ## Files
 
-| File | LOC | Role |
-|---|---|---|
-| `mic_resolver.py` | ~620 | **cross-platform mic auto-resolve** — ranked PortAudio candidates, isolated live probes, Linux `PULSE_SOURCE` pin |
-| `audio_stt.py` | ~2.9k | STT + mic capture (read without a break) + ducking + adaptive pause + wake/voice capture |
-| `near_speech.py` | ~370 | **speech the machine's own output does not explain** — the default sink's monitor (every application's sound) as reference, its share at the mic learnt band by band; `audible()`, sound playing where the mic hears it; `BargeIn`, the user speaking over ELI's voice |
-| `noise_floor.py` | ~200 | **the room's level and the speech gate set over it**, measured from every mic chunk; `LevelOnset`, speech onsets over a learnt background |
-| `conversation.py` | ~400 | **conversation mode**: the state, what each thing heard is (a control or a turn), the voice controls, the idle end learnt from use |
-| `speech_stream.py` | ~500 | **a reply spoken while it is written**: clause by clause, rendering ahead of one continuous output; pause, resume, stop, what was heard |
-| `wakeword.py` | ~470 | **self-trained, music-robust wake-word detector** (openWakeWord features + custom head; white, pink and brown noise beds; the threshold from out-of-fold scores) |
-| `voice_profile.py` | ~490 | **prosody + labelled-emotion** (tone/question detection) |
-| `tts_router.py` | ~1230 | voice router: Kokoro / Qwen3-TTS / pyttsx3 + `char:`/`clone:`/`natural:` voice resolution, sentence-ahead rendering, playback; `neural_fallback_state()` makes a neural fallback observable |
-| `tts_kokoro.py` | ~440 | **Kokoro-82M** on the CPU (onnxruntime): misaki phonemes without espeak-ng, the unknown-word guess, 36 voices (English and Mandarin) |
-| `tts_qwen3.py` | ~300 | **Qwen3-TTS** natural voices and cloning, on a GPU with room for it, through its worker |
-| `qwen3_runtime.py`, `qwen3_worker.py`, `qwen3_runtime.txt` | ~250, ~130 | the isolated runtime Qwen3-TTS runs in (a pinned uv, its own Python and pins) and its worker |
-| `reply_language.py` | ~95 | the language a reply is written in (its script; else langdetect where fewer than half its words are English) |
-| `gpu_room.py` | ~90 | room on a GPU for a support model beside the language model (Whisper, Qwen3-TTS) |
-| `voice_fx.py` | 226 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
-| `tts_xtts.py` | ~150 | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks — **loudly**, not silently, which was a live fault. The Coqui XTTS-v2 engine it once held is gone: its model is non-commercial, and ELI had agreed to that licence on the user's behalf |
-| `vision.py` | 633 |
-| `os_controller.py` | 858 |
-| `screen_locator.py` | 470 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
-| `screen_analysis.py` | ~190 | depth modes, prior-screen memory, research-context prompts |
-| `ui_ground.py` | ~320 | local GGUF precision click + computer-use agent (no HTTP) |
-| `desktop_capabilities.py` | ~180 | cross-OS input/screenshot/locate probe; feeds the awareness briefing and SELF_TEST |
-| `media_deps.py` | ~200 | bundled-python + PATH discovery for yt-dlp/mpv/desktop CLIs |
-| `gaze_engine.py` | 336 |
-| `log_rotation.py` | 197 | log housekeeping |
-| `analyze_pdfs.py`, `analyze_image.py`, `analyze_csv.py` | 381 | file-type analysers |
-| `ambient_vision.py` | 224 | periodic screen glances (off by default) |
-| `local_whisper_stt.py` | 634 |
-| `voice_worker_streaming.py` | small | streaming voice worker |
+| File | Role |
+|---|---|
+| `mic_resolver.py` | **cross-platform mic auto-resolve** — ranked PortAudio candidates, isolated live probes, Linux `PULSE_SOURCE` pin |
+| `audio_stt.py` | STT + mic capture (read without a break) + ducking + adaptive pause + wake/voice capture |
+| `near_speech.py` | **speech the machine's own output does not explain** — the default sink's monitor (every application's sound) as reference, its share at the mic learnt band by band; `audible()`, sound playing where the mic hears it; `BargeIn`, the user speaking over ELI's voice |
+| `noise_floor.py` | **the room's level and the speech gate set over it**, measured from every mic chunk; `LevelOnset`, speech onsets over a learnt background |
+| `conversation.py` | **conversation mode**: the state, what each thing heard is (a control or a turn), the voice controls, the idle end learnt from use |
+| `speech_stream.py` | **a reply spoken while it is written**: clause by clause, rendering ahead of one continuous output; pause, resume, stop, what was heard |
+| `wakeword.py` | **self-trained, music-robust wake-word detector** (openWakeWord features + custom head; white, pink and brown noise beds; the threshold from out-of-fold scores) |
+| `voice_profile.py` | **prosody + labelled-emotion** (tone/question detection) |
+| `tts_router.py` | voice router: Kokoro / Qwen3-TTS / pyttsx3 + `char:`/`clone:`/`natural:` voice resolution, sentence-ahead rendering, playback; `neural_fallback_state()` makes a neural fallback observable |
+| `tts_kokoro.py` | **Kokoro-82M** on the CPU (onnxruntime): misaki phonemes without espeak-ng, the unknown-word guess, 36 voices (English and Mandarin) |
+| `tts_qwen3.py` | **Qwen3-TTS** natural voices and cloning, on a GPU with room for it, through its worker |
+| `qwen3_runtime.py`, `qwen3_worker.py`, `qwen3_runtime.txt` | the isolated runtime Qwen3-TTS runs in (a pinned uv, its own Python and pins) and its worker |
+| `reply_language.py` | the language a reply is written in (its script; else langdetect where fewer than half its words are English) |
+| `gpu_room.py` | room on a GPU for a support model beside the language model (Whisper, Qwen3-TTS) |
+| `voice_fx.py` | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
+| `tts_xtts.py` | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks and says so |
+| `vision.py` | the vision model: loading, swapping, asking |
+| `os_controller.py` | screenshot, volume, keyboard, clipboard on each system |
+| `screen_locator.py` | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
+| `screen_analysis.py` | depth modes, prior-screen memory, research-context prompts |
+| `ui_ground.py` | local GGUF precision click + computer-use agent (no HTTP) |
+| `desktop_capabilities.py` | cross-OS input/screenshot/locate probe; feeds the awareness briefing and SELF_TEST |
+| `media_deps.py` | bundled-python + PATH discovery for yt-dlp/mpv/desktop CLIs |
+| `gaze_engine.py` | where the eyes look, by webcam (experimental, off) |
+| `log_rotation.py` | log housekeeping |
+| `analyze_pdfs.py`, `analyze_image.py`, `analyze_csv.py` | file-type analysers |
+| `ambient_vision.py` | periodic screen glances (off by default) |
+| `local_whisper_stt.py` | Whisper: loading, placement, transcription |
+| `voice_worker_streaming.py` | streaming voice worker |
 
 ## Vision (`vision.py` + `ambient_vision.py` + `analyze_image.py`)
 
-The working local-vision stack (see memory `eli-image-analysis`):
+The local vision stack:
 - VL model (default Qwen2.5-VL, configurable) loaded via
   `Qwen25VLChatHandler`; **CPU clip forced** by monkeypatching
   `mtmd_cpp.mtmd_init_from_file(use_gpu=False)` — the GPU mtmd clip path
@@ -110,7 +110,7 @@ network is asked. When it does not answer, ELI says so and speaks or hears with 
 
 ## Speech-to-text (`audio_stt.py`, `local_whisper_stt.py`, `mic_resolver.py`)
 
-**Microphone selection (`mic_resolver.py`, v2.3.44; 3.0.196).** On every OS, ELI first tries the
+**Microphone selection (`mic_resolver.py`).** On every OS, ELI first tries the
 input the system is set to (`_chosen_input`: on Linux the PipeWire/Pulse default source, by its own
 PortAudio device where PortAudio lists sources, a Bluetooth headset once it connects; elsewhere
 PortAudio's default input), unless it is a loopback of the speakers. Ranked by name instead, a USB
@@ -122,18 +122,15 @@ one delivers live audio. The choice is kept while the mic settings and the devic
 same. Honours `ELI_MIC_DEVICE_INDEX` (explicit override) and `ELI_MIC_AUTORESOLVE=0` (OS default
 only). Diagnostic: `python -m eli.tools.mic_diag` (the same choice ELI makes).
 
-**When the microphone opens (3.0.196).** The listener (`ELIAudioSTT`) finds and opens its microphone
+**When the microphone opens.** The listener (`ELIAudioSTT`) finds and opens its microphone
 when it is first used, on the thread that uses it (`microphone`: the listener's own at Mic, or one
 asking for a phrase), and lets it go at Mic off, so a headset connected meanwhile is found at the
-next start. Made with the listener, it was found on the window's thread: the Settings page asked for
-the listener to show its state, which opened the microphone at every start with the Mic off, and on
-Windows the window build could wait inside PortAudio for good. With no microphone the listener ends
+next start. With no microphone the listener ends
 and says why (`on_unavailable`: the window unchecks Mic and shows it).
 
-**When a transcription fails (3.0.199).** A failure is said where the person sees it
+**When a transcription fails.** A failure is said where the person sees it
 (`ELIAudioSTT.on_unheard`: the window's status bar shows "I heard you, but speech recognition failed
-(...)"); it went to the log only, and a microphone whose level moved in Windows' settings seemed to
-send nothing. The speech model is not in the installer: `download_speech_model` fetches one without
+(...)"). The speech model is not in the installer: `download_speech_model` fetches one without
 loading it (the first-launch catalogue's speech tab, **Download models ▸ Speech to text**), places its
 licence and makes it the one ELI hears with; while the network is off a missing model is named with
 where to get it, and nothing is fetched. Whisper goes on the GPU only when cuBLAS and cuDNN load
@@ -149,8 +146,7 @@ browser hears the room only for a moment before the person speaks, so its gate i
 does not reach by chance (median and Z robust deviations); a television talking as loud as the person
 can still start and end a phrase there.
 
-**ELI's own listener, for the server too (3.0.196).** `mic_enabled` ("Microphone / wake word") was
-read by nothing. The window's Mic button now saves it and turns Mic back on at start; a server with no
+**ELI's own listener, for the server too.** The window's Mic button saves `mic_enabled` and turns Mic back on at start; a server with no
 window (`ELI_WINDOW_LISTENS` marks a window's process and a server it starts) starts the listener when
 it is on and when it is switched on in the web page's settings. What the server's listener hears runs
 as the owner's spoken turn on its own thread (`api.server._heard_here`), and the reply is said on this
@@ -160,21 +156,17 @@ prepares a reply for the voice in both).
 A large, feature-dense STT module:
 - Mic capture + Whisper transcription (`local_whisper_stt`).
 - **Output ducking** — lowers system sink volume while listening
-  (`_eli_duck_output`/`_eli_restore_output` via `wpctl`, or `pactl` where that is all there is;
-  with pactl the level used never to be put back) so ELI doesn't hear itself. A volume command
+  (`_eli_duck_output`/`_eli_restore_output` via `wpctl`, or `pactl` where that is all there is) so ELI doesn't hear itself. A volume command
   given meanwhile (`effectors.system_helpers.volume_fallback`, every VOLUME path) first puts the
-  level back (`release_output_duck`) and the listener's own put-back then leaves it: "volume up"
-  said after the wake word was made to the ducked level ("now 28%") and undone by the put-back.
+  level back (`release_output_duck`) and the listener's own put-back then leaves it.
   A step up or down is made from the level found to a level set (up stops at 100% and never
   lowers a level above it), and the reply names both levels, so a level changed elsewhere between
   commands shows as that.
 - **Echo/self-hearing suppression** (`_eli_echo_like_assistant_output`,
   `_eli_media_probably_audible`). The voice (`tts_router._run_tts`, every engine) holds the
   speaking lock for the whole reply, holding its process id; the mic treats it as stale only when
-  that process has ended (`speaking_lock_held`). Taken as stale after 30 seconds, a minute-long
-  reply was heard and transcribed half-way through. The mic check at start (`Mic verify`) says how
-  the gate is set: by hand, or automatic from the room once heard (it printed the configured start
-  as "threshold=1200").
+  that process has ended (`speaking_lock_held`). The mic check at start (`Mic verify`) says how
+  the gate is set: by hand, or automatic from the room once heard.
 - **Voice commands while a reply is coming**: a message waits its turn and is sent when the reply
   finishes (`ConversationMixin._drain_waiting`) instead of being dropped; a command that needs no
   model (pause, next, volume) runs at once (`_run_now`), also while the model loads and when none
@@ -188,16 +180,14 @@ A large, feature-dense STT module:
   failing first on a device that takes only its own rate.
 - **Hearing the owner over ELI's own music** (`near_speech.py`). The mic is read without a break
   (`_ContinuousMic`: a thread takes every chunk as it is captured, so what is said while Whisper
-  transcribes is no longer lost, and the buffer is flushed while ELI speaks). Each chunk is compared
+  transcribes is not lost, and the buffer is flushed while ELI speaks). Each chunk is compared
   with what the default sink plays (read from its monitor by `parec` / `pw-record`, routing and
   volumes untouched). The media is lowered only when the wake word is heard (`_duck`): first by the
   trained acoustic model on the live mic (`_hear_for_wake`: a window of its own length scored every
   half window, while sound plays where the mic hears it), then by the same model on the capture
   before Whisper reads it, then by the transcript; a command the decoder was not sure of is asked
   again over the lowered media. In conversation mode (no wake word) the onset of the user's turn
-  lowers it. It goes back up when the command is handed on or nothing for ELI followed. It was
-  lowered at every onset of speech the output did not explain, and a television's own dialogue is
-  speech: on fixtures of two people talking on a television, 3 to 18 lowerings a minute of the
+  lowers it. It goes back up when the command is handed on or nothing for ELI followed. Lowered at every onset of speech instead, on fixtures of two people talking on a television, 3 to 18 lowerings a minute of the
   television alone (none with music under it); with the wake word, none (one a minute on one of
   three fixtures, the stand-in wake model's own false accept), and the wake word said 3 dB under
   the television, with and without music, heard in 6 of 6, the media down 0.53 s after it ended
@@ -302,8 +292,7 @@ transcribes the music). Instead ELI **trains its own** detector, 100% locally:
 - **Personalisation** — enrolled real-mic clips of the user are folded in as heavily-
   weighted positives.
 - Actions: `WAKE_SET` / `WAKE_TRAIN` / `WAKE_ENROLL`. Fully fallback-safe
-  (`ELI_WAKE_ACOUSTIC=0`; no model → the transcription matcher). Training never worked before
-  2026-11-23: each fold of the threshold's cross-validation was trained inside `torch.no_grad()`.
+  (`ELI_WAKE_ACOUSTIC=0`; no model → the transcription matcher).
 - **Learning from use** (`ELI_WAKE_LEARN=0` turns it off). A wake word heard (bare, or before a
   command) is held (`ELIAudioSTT._wake_candidate`) and kept once the command after it is acted on
   (`_confirm_wake`): the wake word cut from the capture (`wake_segment`: its first stretch of
@@ -314,7 +303,7 @@ transcribes the music). Instead ELI **trains its own** detector, 100% locally:
   the last training are at least as many as it learnt from then (and never fewer than its folds),
   it trains again in the background (`retrain_due`, `retrain_in_background`) and the new detector is
   used once done. `training_status()` feeds Settings ▸ Audio. A short capture is scored centred, as
-  its training clips are (it was padded at the end).
+  its training clips are.
 - **The voice as a second signal** (`threshold_for`): the trained threshold when no voice is known;
   for an enrolled voice halfway down to the held-out non-wake clips' 95th percentile; for another
   voice halfway up to the held-out wake clips' median. Measured on fixtures with a model-free
@@ -338,8 +327,7 @@ tone/emotion and question-vs-statement:
 - **Labelled emotion**: `add_labelled_sample` + a Gaussian-per-class classifier (each emotion
   its own spread per feature, shrunk toward the whole set's; Mahalanobis distance; a posterior over
   the classes as the confidence; a clip further from every class than the chi-square 99 % quantile
-  is no emotion rather than the least unlike one; see `blueprints/epistemic_dynamics.md`), formerly a nearest-centroid classifier
-  (`train_emotion_classifier`) over neutral/happy/angry/excited/sad — robust for the
+  is no emotion rather than the least unlike one; see `blueprints/epistemic_dynamics.md`) (`train_emotion_classifier`) over neutral/happy/angry/excited/sad — robust for the
   small data a quick enrollment yields, upgradeable to a NN without touching callers.
 - **`classify_tone`** returns emotion + confidence, arousal, and the question/statement
   cue. `build_profile` learns the user's baseline so tone is scored *relative* to how
@@ -371,11 +359,7 @@ Decides the emotion ELI **expresses** and drives three output channels at once.
   applied on the Kokoro and clone paths; Qwen3-TTS takes the tone as its instruction), and face
   (`world/avatar/persona_mapper` + the animated `gui/widgets/eli_face.py` take the expression).
   ELI's world gets the tone too (`sync_world`, a `social_context` event): each turn it changes, from
-  `build_situation_brief`, and at once on `set_tone`/`clear_tone`. Nothing sent it before, so ELI's
-  world, and ELI's light in ELI VR, only ever had the few expressions ELI's own state gives. The
-  override is read from the settings once per process: re-read while it was None, a world thread
-  reading the tone between `clear_tone()` dropping it and saving the cleared setting took the old
-  tone back up.
+  `build_situation_brief`, and at once on `set_tone`/`clear_tone`.
 - **Core personality is never overwritten** — the directive explicitly shades *how* ELI
   delivers, not *who* it is (emergent-voice principle). `ELI_TONE_ADAPT=0` disables.
 
@@ -496,8 +480,7 @@ than the int8 one, and each reduced export changed the sound.
 
 *Delivery the owner sets.* "Speak slower" and the like (conversation mode) are kept as
 `tts_length_scale` (one step is half the spread of the palette's paces) and `tts_gain_db` (one step
-halves or doubles the power), heard under any tone: the tone's values used to replace the saved pace,
-neutral's own included, so a saved pace was never heard; now it is the tone's pace times the saved
+halves or doubles the power), heard under any tone: it is the tone's pace times the saved
 pace's share of neutral. Qwen3-TTS gets the same as words in its instruction (`_tone_instruct`:
 "Speak in a calm tone, more slowly than usual, softly."). Kokoro voices blend: `af_heart+bf_emma`
 averages the voices' style vectors (`tts_kokoro.blend_parts`). `render_samples()` gives any voice as
@@ -516,9 +499,7 @@ for the whole reply); after that playback never waits for rendering.
 
 *One voice* (`tts_router.OneVoice`). Every reply, whatever path speaks it (`speak`, `speak_text`, a
 capture script's prompt, conversation mode's `SpeechStream`), takes a turn when it is given and is
-heard after the ones given before it, whole: several queued messages answered in a row each started a
-player of its own, and two replies were read out at once ("sentence 14/33" between "sentence 1/15"
-and "2/15"). The speaking lock is taken when a turn starts playing and given back when it ends; a stream
+heard after the ones given before it, whole. The speaking lock is taken when a turn starts playing and given back when it ends; a stream
 renders its first piece while it waits, but opens no output. `stop_speaking()` silences the reply being
 heard at once (a PortAudio stream falls silent; the system player's process is ended,
 `platform_compat.play_wav_with_player(stop=)`) and drops every one waiting; conversation mode's stop
@@ -543,7 +524,7 @@ file is here; `download_voice()` fetches one (and the engine's files when missin
 turns "a British male voice", "use the emma voice" or a voice id into a voice for `SET_VOICE` /
 `DOWNLOAD_VOICE`, without hard-coded ids.
 
-**Style presets** (`voice_fx.py`, `char:calm`, `char:robotic`, …) are a Kokoro base voice plus an ffmpeg effect chain (pitch / speed / filters). They are **generic sound styles**, not bundled impersonations of copyrighted characters; each preset carries an **ordered, gender-matched `fallback` chain** of Kokoro voices, and a preset saved with a Piper base reads as that base's Kokoro voice. **Voice cloning** (`CREATE_VOICE`, `clone:<name>`): `tts_xtts.add_clone()` keeps the reference recording (and its transcript when given, which lets Qwen3-TTS clone more closely); Qwen3-TTS speaks it on a GPU with room, else Chatterbox, else XTTS. Both `char:` and `clone:` resolve through `synthesize_wav` (browser voice) and `_run_tts` (host playback), and appear in the GUI voice picker.
+**Style presets** (`voice_fx.py`, `char:calm`, `char:robotic`, …) are a Kokoro base voice plus an ffmpeg effect chain (pitch / speed / filters). They are **generic sound styles**, not bundled impersonations of copyrighted characters; each preset carries an **ordered, gender-matched `fallback` chain** of Kokoro voices, and a preset saved with a Piper base reads as that base's Kokoro voice. **Voice cloning** (`CREATE_VOICE`, `clone:<name>`): `tts_xtts.add_clone()` keeps the reference recording (and its transcript when given, which lets Qwen3-TTS clone more closely); Qwen3-TTS speaks it on a GPU with room, else the default voice speaks and ELI says so. Both `char:` and `clone:` resolve through `synthesize_wav` (browser voice) and `_run_tts` (host playback), and appear in the GUI voice picker.
 
 ## Conversation mode (`conversation.py`, `speech_stream.py`)
 
@@ -564,8 +545,7 @@ the listener's armed window). While on:
   rendered lasts as long as the next piece takes to be written and rendered at the paces measured
   so far, then everything plays through one PortAudio stream (`DeviceOutput`, the same route as
   `_play_wav_blocking`; the system player piece by piece where none is listed) with a fade at each
-  join. A reply begun while an earlier one is still heard waits for it (one voice, above): the next
-  reply stopped the one being spoken, its rest unheard; only the rules below cut ELI short, and what
+  join. A reply begun while an earlier one is still heard waits for it (one voice, above): only the rules below cut ELI short, and what
   they cut includes the replies waiting. While audio plays, the next piece is the longest run of whole sentences that renders before
   the audio waiting runs out (a render model fitted to the last renders: seconds per piece plus per
   character), else of clauses, else as many words as do; each keeps its closing mark, so a clause
@@ -635,28 +615,13 @@ analysed.
 - **Weak / watch:**
   1. **Vision latency** — the hot-swap unloads/reloads the text model per glance;
      even the co-resident path runs CPU clip (~3.5s). Acceptable, not fast.
-  2. `audio_stt.py` is a **2.5k-line** module mixing capture, ducking, echo
-     suppression, command aliasing, and cleanup — wants splitting.
-  3. **Residual "7B" comment** in `ambient_vision.py` ("the 7B vision model
-     hot-swaps…") — cosmetic, but inconsistent with the model-agnostic line;
-     should read "the vision model". (Flagged for a future scrub.)
-  4. `gaze_engine.py` is experimental and off by default — fine, but it's carried
-     weight.
-  5. Platform tools are detected at call time; a machine missing
-     `gnome-screenshot`/`wpctl` degrades silently to fallbacks (good) but
-     there's no single "what perception capabilities do I actually have here?"
-     probe surfaced to the user.
+  2. `audio_stt.py` holds capture, ducking, echo suppression, command aliases and clean-up in one file.
+  3. `gaze_engine.py` is experimental and off by default.
+  4. Nothing here has been heard or seen on every system: on Windows and macOS there is no echo cancellation, and the
+     owner's voice over ELI's own is told apart only from ELI's own voice, not from other programs' sound.
+  What this machine has of all this is probed by `desktop_capabilities.py` and shown by SELF_TEST.
 
----
+## A file dropped into the chat
 
-## Update — 2026-06-09 (VRAM-aware STT; drag-drop keeps the full path)
-- **STT is VRAM-aware** (`local_whisper_stt._gpu_room_for_whisper`). faster-whisper goes on the
-  GPU only when its card still holds this whisper model after the language model has taken every
-  layer its load plan gives it (whisper's measured footprint on that card, or its weights until
-  measured), else CPU — so on an 8 GB card whisper does not preload and starve the main model.
-  Explicit `ELI_WHISPER_DEVICE` still wins.
-- **Drag-and-drop keeps the FULL path.** A file dropped into the chat input now expands to
-  `[File: <full path>]` followed by the inlined content (was content + basename only), so
-  "fix/examine/edit this file" can resolve the file on disk while "summarise this" still has the
-  content. PDFs keep their path too; combined with the FIX_FILE last-file memory, a bare follow-up
-  "fix it" recovers the file named a turn earlier.
+It becomes `[File: <full path>]` followed by its content, so "fix this file" finds it on the disk and "summarise this" has
+the content. A bare "fix it" afterwards means the file named a turn earlier.
