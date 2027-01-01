@@ -20,7 +20,7 @@ look for words, not letters inside them.
 
 **Symptom (up to 3.0.204):** on a server, or logged in from elsewhere, ELI said it had opened a file or a page; the program
 it was handed to had crashed for want of a screen, and its crash record could fill the disk.
-**Fix (3.0.205):** where there is no screen ELI starts nothing. It says where the file is, and not that it is open.
+**Fix (3.0.205):** where there is no screen ELI starts nothing. It says where the file is, and not that it is open. An app asked for there is refused for that reason, and not offered for installing.
 
 ---
 
