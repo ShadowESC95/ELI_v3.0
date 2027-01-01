@@ -6,18 +6,11 @@
 > header (model-agnostic): `{arch}.block_count`, plus a slot for each further pass of a
 > model that runs blocks again (`{arch}.loop.*`, `gguf_sizes.layer_slots`), with a size
 > heuristic fallback only when metadata is unreadable. Token budgets scale by reasoning mode via `reasoning_modes.py`.
-> Ported from v2.4.39–v2.4.45: `get_live_gpu_telemetry()` consolidation (see
-> "Hardware profiling" below), real per-model VRAM lookup instead of a flat
-> guess on live-probe failure, an uncapped unified-memory (Apple Silicon /
-> AMD APU) budget, sanitized subprocess env before shelling out to
-> `nvidia-smi`/`rocm-smi`/`lspci`, and a stale `llm.n_ctx()` read fixed so it
-> can no longer oversize a prompt past the context the model enforces.
 
 How ELI loads a model, talks to it, and adapts to whatever machine it's on. The
-inference path is model-agnostic (see memory `eli-model-agnostic`); the boot path
-is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
+inference path works with any model; the boot path fits itself to the hardware. Files in `eli/cognition/` and `eli/core/`.
 
-## Inference (`cognition/gguf_inference.py`, 3.0k LOC + `inference_broker.py`)
+## Inference (`cognition/gguf_inference.py`, `inference_broker.py`)
 
 - **Model resolution (`get_model_path`)**: `ELI_GGUF_MODEL_PATH` env →
   `model_path`/`custom_model_path`/`bundled_model_path`/`gguf_model_path` settings
@@ -98,7 +91,7 @@ is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
   imported. The packaged apps' own runtime picks CPU code this processor runs (below); a GPU pack's
   CPU code is built for AVX2.
 
-## Hardware profiling (`core/hardware_profile.py`, 3,431 LOC)
+## Hardware profiling (`core/hardware_profile.py`)
 
 Free-VRAM-aware sizing, genuinely cross-vendor: NVIDIA via `nvidia-smi`, then a
 kernel-driver fallback, then AMD via `rocm-smi`, then AMD via the stock `amdgpu`
@@ -142,21 +135,16 @@ whatever the card.
   `recommend()` and the startup optimizer use `cpu_ram_fit_config()` — same
   `smart_fit_config` math, budgeted from live RAM instead.
 
-**`get_live_gpu_telemetry()`** — the canonical live GPU status function
-(ported from v2.4.44/v2.4.45), returning
+**`get_live_gpu_telemetry()`** — the canonical live GPU status function, returning
 `{ok, name, vendor, estimated, total_mb, free_mb, used_mb, util_pct,
 temp_c, power_w, power_limit_w, driver, live_probe_failed}`. Calls
 `detect_hardware()` for base identity, then for NVIDIA does one live
 `nvidia-smi` query (util/temp/power via a sanitized subprocess env — a
 frozen build's own bundled `LD_LIBRARY_PATH` can make the real tool
 silently fail), for AMD does one live `rocm-smi` VRAM query, else uses
-`detect_hardware()`'s own estimate. This replaced ~8 independent sites that
-each shelled out to `nvidia-smi` on their own and said "unavailable" on
-every AMD/Intel/Apple machine, or on any NVIDIA machine with a driver
-hiccup: `GPU_STATUS` (`executor_enhanced.py`), `self_status.py`,
-`truth_report.py`, `user_visible_response_surface.py` and `gguf_inference.py`. `local_whisper_stt.py` reads its card the same way
-(ctranslate2/faster-whisper has no ROCm backend, so AMD/Intel correctly
-stay on CPU there — that was correct-by-design, not a bug).
+`detect_hardware()`'s own estimate. Every report of a card reads it. `local_whisper_stt.py` reads its card the same way
+(ctranslate2/faster-whisper has no ROCm backend, so with an AMD or Intel card
+speech is read on the processor).
 
 ## Load planner (`core/load_plan.py`)
 
@@ -230,12 +218,10 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   window's preview, the hardware tuner and the load ask for the
   same request in turn; a plan stands while free memory on every card has moved by less than the
   spare room it left there (`load_plan._still_planned`) and is used again rather than simulated
-  again. A preview for choices since changed stops at its next simulation (`load_plan.stop_when`):
-  each change used to start a search while the earlier ones ran on, four or five at once.
+  again. A preview for choices since changed stops at its next simulation (`load_plan.stop_when`).
 - **What cannot fit is said, not loaded**: when no GPU placement fits and the processor alone would
   need more RAM than is free even at the smallest context ELI's prompt needs, the plan is marked
-  `cannot_fit` and the load is refused at once with what it needs (a 26 GB model with 10.9 GB free
-  used to be loaded on the processor twice, out of memory each time, seven minutes in all). A load
+  `cannot_fit` and the load is refused at once with what it needs. A load
   that fails is planned again from the memory free then, never tried again unchanged.
 - **One planner**: the start-up window shows this plan (as the cards will be once the model loaded
   now is closed, `Request.as_if_unloaded`), and only a GPU-layer count the user typed caps it. A
@@ -253,8 +239,7 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   leaves that much free on the card, less what they hold already. Started as a bundle from ELI v3,
   the chat model loads only once ELI VR is in the room (`api/server.py`'s preload waits), and right
   after any load one full batch is run through the model so its working buffers are at their size
-  before anyone else takes the card. Without this, the first reply with a headset on failed inside
-  CUDA and took ELI with it.
+  before anyone else takes the card.
 
 ## GPU pack (`packaging/pyinstaller/eli_gpu_pack.py`, `core/gpu_pack_runtime.py`)
 
@@ -286,7 +271,7 @@ all three.
 - **A new runtime updates the pack it finds** (`outdated_pack`, `eli_entry._first_run_gpu_offer`):
   same backend, without asking the first-install question again. An update that fails keeps the
   GPU choice and is tried again at the next start, and a `cpu-install-failed` marker beside an
-  older pack is retried too: a failed download used to be recorded as a CPU choice for good.
+  older pack is retried too.
 - **One source for the runtime**: the bundled `llama-cpp-python` and every pack are built from
   `packaging/llama_source.py`: pinned llama-cpp-python and llama.cpp archives checked against their
   SHA-256 (0.3.38 with llama.cpp v1.1.1), the binding changes a newer llama.cpp needs, and the
@@ -312,33 +297,26 @@ all three.
   library names, and two builds in one process freed each other's memory.
 - **v3's own packs**: `.github/workflows/gpu-packs.yml` builds CUDA and Vulkan packs for Linux x86_64
   and Windows x64 at the pin and publishes them to ELI v3's own `gpu-packs` release
-  (`eli_gpu_pack.PACK_REPOSITORY`); v3 used to take ELI v2's, which stay at v2's own llama.cpp.
-  Only the runtime's version is ever installed, bundled or downloaded, including the names tried
-  when GitHub's API is out (`_fallback_assets`), and run from source the runtime is the
+  (`eli_gpu_pack.PACK_REPOSITORY`).
+  Only the runtime's version is ever installed, bundled or downloaded: the address is made from that version
+  (`_pack_name`), without asking GitHub's API. Run from source the runtime is the
   `llama_cpp` installed for ELI's Python (`bundled_runtime_version`), so a pack left from an
   earlier llama.cpp is reported as outdated instead of shadowing a newer runtime. `release.yml`
   stops a tagged release whose packs are not published and bundles only that version's.
 
 ## What a load reports
 
-A load is no longer proved by a separate probe process: `core/load_plan.py` simulates each
-configuration with llama.cpp's own load (above), and `core/moe_offload.py` (`plan`,
-`expert_offload_params`) keeps a mixture-of-experts model's expert tensors in RAM with every
-layer on the GPU when the model does not fit as asked.
+`core/load_plan.py` simulates each configuration with llama.cpp's own load (above), and `core/moe_offload.py` (`plan`,
+`expert_offload_params`) keeps a mixture-of-experts model's expert tensors in RAM with every layer on the GPU when the
+model does not fit as asked.
 
-`runtime_load_gap()` (`cognition/context_synthesiser.py`) only ever checked for `effective <
-requested` ("reduced," the classic VRAM-shortfall case) — a mixture-of-experts load *raises*
-`n_gpu_layers` above the request instead, and that case reported "loaded exactly as requested"
-for a load that did not match the request at all. It now reports a separate `raised` dict, and
-every surface that reads it (`GPU_STATUS`, `EXPLAIN_COGNITION_RUNTIME` through `runtime_snapshot.inference_runtime_lines`,
-and `live_runtime_brief()` which grounds casual/phatic replies) states plainly which layers'
-attention/shared weights are on the GPU, how much VRAM that is, how many GB of experts sit in
-RAM, and that the CPU processes those during generation — not "the rest run on CPU" (backwards
-under MoE: nothing was left off the GPU) and not silence. `live_runtime_brief()` returning ""
-for a MoE load specifically is why a phatic reply once stated a stale, invented layer count: the
-grounding it would have drawn from was empty.
+`runtime_load_gap()` (`cognition/context_synthesiser.py`) compares what was asked with what was loaded, both ways: fewer
+layers than asked (memory ran short), and more (`raised`: a mixture-of-experts load puts every layer on the GPU and its
+experts in RAM). Every surface that reads it (`GPU_STATUS`, `EXPLAIN_COGNITION_RUNTIME` through
+`runtime_snapshot.inference_runtime_lines`, and `live_runtime_brief()`, which grounds small talk) says which layers'
+shared weights are on the GPU, how much of its memory that is, and how many GB of experts the processor works on in RAM.
 
-## Settings (`core/runtime_settings.py`, 1,292 LOC)
+## Settings (`core/runtime_settings.py`)
 
 - `DEFAULTS` (the full settings schema) + `ENV_TO_KEY` (env-var overrides).
 - `load_settings` / `save_settings` / `update_settings`.
@@ -348,7 +326,7 @@ grounding it would have drawn from was empty.
   machine-specific values before storage) — though personal values like
   `user_name` can still end up tracked.
 
-## Paths (`core/paths.py`, 906 LOC)
+## Paths (`core/paths.py`)
 
 Dev-vs-packaged path resolution: `is_frozen` / `_is_dev_mode`,
 `_find_project_root`, then `data_dir`/`config_dir`/`cache_dir`/`models_dir`/
@@ -360,27 +338,21 @@ import surface (`get_paths`) so nothing hardcodes locations.
 
 Nothing of v3's goes in a generic place. `~/.local/share/eli`, `~/.config/eli`, `~/.cache/eli`,
 `~/.eli/` and `~/.eli_*` belong to no single ELI version; v2 (`ELI_v2`), the first version
-(`eli-ai`), ELI Legal and ELI VR keep their own folders. Until 3.0.138 an installed v3 used the
-generic `eli` folders, and some files had a generic or relative fallback. A file v3 once kept in a
+(`eli-ai`), ELI Legal and ELI VR keep their own folders.
+A file v3 once kept in a
 generic place (the labs notebook and workspaces in `~/.eli/`, `~/.eli_user_id`) is copied into its
 own folders once by `adopt_legacy_file`. Files in the temp folder carry v3's name and the user's
 (`temp_path`: `ELI_v3-<uid>-tts_speaking.lock`, `ELI_v3-<uid>-youtube_mpv.sock`; a Windows pipe the
-account name); with shared names, v2 speaking muted v3's microphone, and a second account's ELI took
-the first one's speaking lock for its own. The per-user root is `%LOCALAPPDATA%`, `~/Library/Application
+account name). The per-user root is `%LOCALAPPDATA%`, `~/Library/Application
 Support` or `$XDG_DATA_HOME` (`~/.local/share` when that is unset, empty or relative)
 (`paths.platform_data_home`). `tests/test_frozen_install_redistributability.py` scans the code for
 generic, relative and shared temp paths.
 
 Launchers are v3's too: the AppImage installs `eli-v3.desktop`, `eli-v3-server.desktop`,
 `eli-v3-uninstall.desktop`, the `eli-v3` icon and the `~/.local/bin/eli-v3` command; a source
-install uses `eli-v3-run`. Each replaces or removes only v3's own entries. Until 3.0.138 the
-AppImage deleted every `eli*.desktop` menu entry (other ELI products' too), wrote its entries under
-v2's file names and pointed the generic `~/.local/bin/eli` at itself. The packaged Windows and macOS
-apps write no launchers (the installer's Start Menu entries and the `.app` are theirs); they used to
-write Start Menu entries and `~/Applications/*.command` files at every start that needed a source
-tree's scripts, and those, when they cannot start ELI, are removed at start. The `eli-v3-run` runner
-reads the install pointer from the one place it is written (`desktop_launchers.install_root_pointer_path`):
-on macOS it read the Linux folder, and every shortcut said ELI was not installed.
+install uses `eli-v3-run`. Each replaces or removes only v3's own entries. The packaged Windows and macOS
+apps write no launchers (the installer's Start Menu entries and the `.app` are theirs). The `eli-v3-run` runner
+reads the install pointer from the one place it is written (`desktop_launchers.install_root_pointer_path`).
 
 ## STT VRAM awareness
 
@@ -412,25 +384,12 @@ detected and honestly marked as unable to run that trainer. See
 
 - **Strong:** genuinely adaptive and agnostic — free-VRAM-aware sizing, the
   compute-buffer reservation that prevents first-decode crashes, graceful
-  GPU-layer fallback, filename→ctx adaptation, env/settings/relative-path
+  GPU-layer fallback, a format and a context read from the model's own file, env/settings/relative-path
   healing for moving between machines, a single broker + lock so concurrency
-  is correct, and (as of this release) a GPU pack that trusts a verified
-  install instead of re-proving itself live on every boot. This is mature,
-  hard-won infrastructure.
+  is correct, and a GPU pack that is proved once and trusted after.
 - **Weak / watch:**
-  1. **Filename-based family detection** (chat template + ctx) is fragile: a
-     model with an unconventional filename gets a default template + 32768
-     ctx, which can be wrong. A metadata/GGUF-header probe would be more
-     robust than string matching.
-  2. **Settings sprawl** — `DEFAULTS` is large with several overlapping keys
-     (`n_gpu_layers`/`gpu_layers`, `n_ctx`/`context_size`) and migration
-     logic.
-  3. VRAM heuristics are empirically tuned around an 8GB card; very different
-     hardware (24GB+, or CPU-only) leans on conservative fallbacks rather
-     than tuned values.
-  4. `_portable_settings_for_storage` exists but isn't fully preventing
-     personal values (e.g. `user_name`) from being persisted/committed —
-     worth tightening for redistribution.
-  5. The ~15 sites that bypass `hardware_profile` for direct `nvidia-smi`
-     calls (see above) are still there — known, not yet routed through the
-     shared profile.
+  1. **Overlapping settings**: `DEFAULTS` is large and several keys name one thing (`n_gpu_layers`/`gpu_layers`,
+     `n_ctx`/`context_size`), which the migration keeps in step.
+  2. **Not proved on every card**: two NVIDIA cards, GitHub's Macs of both kinds and the processor have been run. A real AMD
+     or Intel card, an AMD card in an Intel Mac and a computer with cards of two makers have not; what guards them is the
+     check of each card's answers before it is used (`core/card_check.py`).

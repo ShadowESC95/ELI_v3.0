@@ -1157,6 +1157,9 @@ class ChromeIoMixin:
                 return
             if getattr(self, "_startup_model_prompt_done", False):
                 return
+            if QApplication.activeModalWidget() is not None:   # one question at a time
+                QTimer.singleShot(600, self.maybe_run_first_time_setup)
+                return
             self._startup_model_prompt_done = True
 
             if hasattr(self, "startup_model_picker_checkbox"):

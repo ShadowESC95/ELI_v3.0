@@ -1,13 +1,6 @@
 # ELI Orchestration & Agents — Full Topology
 
-> **Updated 2026-09-30.** All CHAT modes run the orchestrator at scaled depth; retrieval is
-> unified in `eli/memory/retrieval.py`; stage 12 learning is centralised in
-> `learning_coordinator.py`; the direct-versus-synthesise gate
-> (`_deterministic_direct_payload_actions`) has been audited against what the executor
-> handlers actually return. Agent-bus confidence now has a relevance term; MULTI_COMMAND
-> gained real dependency awareness and crash-survival (both ported from v2).
-
-Read-only reference; nothing here changes behaviour.
+How a message is worked on: the twelve stages, the fifteen agents beside them, and what happens to what a reply leaves open.
 
 Source files:
 - `eli/cognition/orchestrator.py`: the orchestrator (12-stage pipeline)
@@ -69,7 +62,7 @@ message is read against it, in code, whatever the conversation is about
 (`runtime/pending_proposal.py`).
 
 *What a reply leaves open.* `_store_assistant_turn` (`kernel/stages/memory_commit.py`) calls `read_reply` on every reply and stores the
-result, replacing the last one (it lapses after 30 minutes). A reply that comes late, from a turn
+result, replacing the last one; it stays open while that conversation goes on. A reply that comes late, from a turn
 whose action ran on while the user went on to the next message, replaces or closes nothing a turn
 that began after it left open (`_left_by_a_later_turn`, by each turn's start); an action's own
 question is always kept, being the last thing asked:
@@ -150,7 +143,7 @@ A command that ran has run: its exit status is its own answer (`grep` ends with 
 matches), it is shown, and it is not counted against ELI's shell. One the owner agreed to runs until it
 ends or Stop is pressed; one ELI runs by itself has 30 s. Each offered command keeps the message it was
 offered for (`as_offers`), and when one runs on the owner's word a task turn follows that says what the
-output shows, for that message (`read_back`); the output alone was the whole reply until 3.0.198.
+output shows, for that message (`read_back`).
 
 A short reply after a question that is not a pick or a detail goes to the model with the
 question stated (`_follow_up_line` (`kernel/stages/prompt_assembly.py`): "your last message ended by asking ...; their message is the
@@ -169,17 +162,12 @@ on a worker thread is recorded on the turn and carries the user id.
 
 **The direct-versus-synthesise decision** is a set membership test in `eli/kernel/engine.py`:
 
-- `_DIRECT_RESULT_ACTIONS` (202 entries, in `kernel/stages/fast_actions.py`; the control path
-  reads it as `_deterministic_direct_payload_actions`): the executor's `content` or `response`
-  is returned verbatim in quick mode; in other modes such an action may be re-narrated by
-  `_compact_grounded_synthesis()` (constrained to quote from evidence, validated against it,
-  falling back to the raw evidence).
-- `_verbatim_always_actions` (16 entries): verbatim in every mode.
-- `_shown_as_is(action, reasoning_mode)` is the same decision for the two other places an
-  action result is returned (the agent-bus path and the general executor path). They used to
-  keep shorter lists of their own, so a calendar or timer result went through a full generation
-  there and came back reworded. `_ALWAYS_AS_IS` (calendar, alarm, timer, `MULTI_COMMAND`,
-  `SEQUENCE`) is verbatim in every mode on those paths.
+- `_DIRECT_RESULT_ACTIONS` (in `kernel/stages/fast_actions.py`, read from the catalogue's facet `shown`): the
+  executor's `content` or `response` is the reply in Quick mode; in the other modes the model may word it
+  (`_compact_grounded_synthesis()`, held to the evidence, falling back to it).
+- `_ALWAYS_AS_IS` (`shown`: `"always"`): word for word in every mode. `_TOLD_IN_WORDS` (`"raw"`): ELI's diagnostics of
+  itself, worded in every mode unless the raw output is asked for.
+- `_shown_as_is(action, reasoning_mode)` is that decision for every path an action's result is returned on.
 - `eli/runtime/response_contracts.py::_QUICK_ACTIONS` (8 entries) only feeds the prompt header
   and never decides verbatim versus synthesis.
 
@@ -219,11 +207,10 @@ completeness test that fails if a routable action lands in neither set nor the e
 
 `SpecAgent` instances (user-defined specifications) and custom agents register on top of these.
 
-The memory agent's context under a figure of 0.5 was dropped outright. The line stands, but it is
-asked of the outcomes first (`_memory_context_stands`, `epistemics.worse_below` on the `memory_conf`
+The memory agent's context under a figure of 0.5 is dropped, but the outcomes are asked first (`_memory_context_stands`, `epistemics.worse_below` on the `memory_conf`
 figure every reply's assessment carries): shown that replies with memory context at such a figure
 proved as right as those above the line, the context is kept; shown nothing, or that they proved worse,
-it is dropped as before. The engine's bus fast path (its aggregate line of 0.7) and the chat grounding
+it is dropped. The engine's bus fast path (its aggregate line of 0.7) and the chat grounding
 floor (0.35) are asked the same way (`epistemic_dynamics.md` §12). The orchestrator assesses each memory
 it shows a reply (`_assess_recalls`, kind `recall`) and records why it came to mind as a thought.
 
@@ -238,10 +225,11 @@ Execution (`AgentBus.dispatch`):
 - **Per-agent hard timeout**: a timeout or exception becomes a failed `AgentResult` and never
   blocks the response.
 - **Aggregation** (`_aggregate_confidence`): per-agent contribution = evidence quality ×
-  evidence density × a calibration learned per (agent, action), which since 2026-11-04 is what became of the replies the agent was behind once any were settled (eli/cognition/epistemics), the rolling self-consistency factor until then × relevance (2026-09-30, ported
-  from v2: `term_overlap(user_input, representative_text) → relevance_gate()`, gated on ≥40
+  evidence density × a calibration learned per (agent, action) × relevance. The calibration is what became of the replies the agent was
+  behind once any were settled (`eli/cognition/epistemics.py`), a rolling self-consistency factor until then; the relevance
+  (`term_overlap(user_input, representative_text) → relevance_gate()`, gated on ≥40
   chars of text; a fluent, evidence-dense result that's off-topic for what was actually asked
-  no longer scores as highly as one that's on-topic — env `ELI_AGENT_BUS_RELEVANCE_GATE` to
+  does not score as highly as one that's on-topic — env `ELI_AGENT_BUS_RELEVANCE_GATE` to
   disable); a single-agent cap; an empty-bus ceiling. Shared evidence is counted once: each result
   names what it rests on (memories by their lineage root, turns, paths, addresses; the knowledge
   graph the memories it was seeded from), two results' dependence is the share of roots they share

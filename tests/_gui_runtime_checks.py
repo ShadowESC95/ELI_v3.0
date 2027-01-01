@@ -265,14 +265,12 @@ def learned(window_module: str) -> dict:
 
 def remove_voice(window_module: str) -> dict:
     """Make a voice from a recording, build the window, pick the voice in Settings and remove it with its button,
-    answering the real question the button asks; report what the dropdown and the button showed. The person here
-    loads models themselves: the question's own event loop would otherwise open the start-up model picker."""
+    answering the real question the button asks; report what the dropdown and the button showed. There is no model
+    here, so the start-up window falls due while the question is open: it has to wait its turn."""
     import wave
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
-    from eli.core.runtime_settings import save_settings
     from eli.perception import tts_xtts
-    save_settings({"show_startup_model_picker": False, "auto_load": False})
     clip = pathlib.Path(os.environ["ELI_DATA_DIR"]) / "clip.wav"
     clip.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(clip), "wb") as out:
@@ -293,9 +291,17 @@ def remove_voice(window_module: str) -> dict:
         box = QApplication.activeModalWidget()
         if isinstance(box, QMessageBox):
             seen["asked"] = box.text()
-            box.button(QMessageBox.StandardButton.Yes).click()
+            QTimer.singleShot(1500, lambda: yes(box))
         else:
             QTimer.singleShot(10, answer)
+
+    def yes(box):
+        seen["alone"] = QApplication.activeModalWidget() is box
+        if seen["alone"]:
+            box.button(QMessageBox.StandardButton.Yes).click()
+        else:
+            QApplication.activeModalWidget().close()
+            QTimer.singleShot(0, lambda: box.button(QMessageBox.StandardButton.Yes).click())
     QTimer.singleShot(0, answer)
     remove.click()
     seen.update(listed_after=combo.findData(made["id"]) >= 0, enabled_after=remove.isEnabled(),

@@ -49,7 +49,7 @@ flowchart TD
 | `app.py` | 325 | launcher, load plan for the chosen model, entry `main()` |
 | `main_window/window.py` | 846 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 2178 | settings pages and model loading |
-| `main_window/_mixins/chrome_io.py` | 1806 | window chrome, input/output plumbing |
+| `main_window/_mixins/chrome_io.py` | 1809 | window chrome, input/output plumbing |
 | `main_window/_mixins/tabs.py` | 1062 | builds the main tabs |
 | `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
 | `main_window/_mixins/features.py` | 737 | feature toggles and panels |

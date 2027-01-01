@@ -49,7 +49,7 @@ puts another in its place, and a message that is only talk goes to chat (`read_a
 non-Quick compact synthesis path uses it and falls back to the evidence itself. A diagnostic asked
 about in words is answered the ordinary way instead, where the reply check below holds it to the record.
 
-### `runtime/evidence_ledger.py` (914 lines)
+### `runtime/evidence_ledger.py`
 A persistent SQLite ledger of evidence events: `record_event`, `recent_events`,
 `actions_between` (what ELI executed in a period, per user, for the period log),
 `repeated_event_signals` (detect recurring issues over N days), `status_evidence`,
@@ -66,7 +66,7 @@ calibration error and reliability by band have one owner here; the ledger's tool
 uses them. The world's evidence confidence and uncertainty are the running means of the sitting's
 chances. See `blueprints/epistemic_dynamics.md`.
 
-### `runtime/evidence_arbitration.py` (74 lines)
+### `runtime/evidence_arbitration.py`
 `EvidenceItem` + `_score_tool_result`, used by the agent-bus confidence
 aggregation: it scores a tool
 result with no recorded `"ok"` field as unverified (same low score as a
@@ -78,7 +78,7 @@ recalled line carries its event date and status (`memory_provenance.format_groun
 and the orchestrator adds a retrieval diagnostics block (what was searched, how many items,
 which time window) so ELI can say truthfully what its search did.
 
-### `cognition/output_governor.py` (1,563 lines)
+### `cognition/output_governor.py`
 Post-generation governor: `govern_output(text, is_grounded)`,
 `normalize_assistant_text`, `validate_against_evidence`, plus a family of
 drift-repair functions — `strip_generic_ai_identity_drift` (kills "As an AI
@@ -86,7 +86,7 @@ language model…"), `repair_local_persona_drift`, `repair_self_user_confusion`
 (fixes the model conflating itself with the user), `clean_response_style`. The
 last line of defence before text reaches the user.
 
-### `runtime/grounded_remediation.py` (1.7k lines)
+### `runtime/grounded_remediation.py`
 The failure→repair loop. When an action fails (an app won't open, a path is missing, no browser
 or IDE is there), it finds out why (`diagnose_app/path/browser/ide/program`), makes a plan
 (`build_repair_plan`) and offers it (`offer_for_result`: "want me to install X?"). The offer is an
@@ -132,7 +132,7 @@ work" was answered "Could not open me a sense of how tides work").
 
 ---
 
-## ELI's account of its own behaviour (`cognition/self_claims.py`, 2,534 lines)
+## ELI's account of its own behaviour (`cognition/self_claims.py`)
 
 Routing, retrieval and escalation run before the model is called and never reach it, so asked
 "why did you search the web?" a model can only invent: settings and tables that do not exist, a
@@ -191,8 +191,7 @@ log it says it has just switched on that was always on.
   and a complaint about the wake word the outcome log; both are answered as what they are.
 - **A question or an offer says nothing is so** (`_asks`): neither is cut as a cause the record does
   not carry; an offer that points back ("want me to run that now?") right after a sentence was cut goes
-  with it. On 2026-12-01 a reply lost its offer and its own account of a dump this way, kept a false
-  figure, and read as a stiff list.
+  with it.
 - **The claim check** (`gate_stream` on streamed replies, `drop_invented_self_claims` in
   `govern_output`). A sentence is dropped when it reports a change nothing made ("logging is
   now active", when no action ran); promises a standing change a reply cannot make ("no web
@@ -255,8 +254,7 @@ log it says it has just switched on that was always on.
 - **What an answer was written from counts as evidence.** A report told in words is held to that report
   (`note_evidence`): its causes, its terms and the counts in the load plan's own notes. So is what shell
   commands printed in this conversation, read from the ledger, where ELI's own words never go. The check runs before
-  the reply is shown: for reports told in words it used to run only on the stored copy, so the screen kept
-  sentences the check had cut.
+  the reply is shown.
 - **What a message brings** (`cognition/supplied_in_message.py`). A question that holds its own facts
   skips the web and the intent model; text quoted or called material is never read for orders; sums and
   date offsets are worked out and handed to the model (`live_reads.live_facts`), which is not a calculator. A
@@ -305,8 +303,7 @@ log it says it has just switched on that was always on.
 - **Admin and persona actions are explicit only.** The LLM intent resolver cannot choose
   `SET_USER_NAME`, persona locks, tone and voice changes, memory deletion, plugin or MCP
   changes, self-patching, shell or training actions (`llm_intent._EXPLICIT_ONLY_ACTIONS`);
-  only a router rule matching the user's words can. A guessed `PERSONA_LOCK_CLEAR` once ran
-  before the turn was downgraded to chat.
+  only a router rule matching the user's words can.
 - **A name is set only by a declaration.** One extractor
   (`identity_validation.extract_explicit_identity_facts`) is shared by the router, the
   knowledge graph, working memory and the executor; hypotheticals and negations ("if my name
@@ -402,28 +399,17 @@ it retract a correct answer and invent a wrong one. The router stage `of_a_repor
 `tests/test_a_report_is_read_again.py` holds it, and the `reports` conversation of
 `tools/eval/replay_followups.yaml` runs it through the engine.
 
-## History is not discarded before the budgeter sees it
+## How much history enters the prompt
 
-The old memory-evidence module capped recent-history pulls silently; it was removed and shared
-turn retrieval (`memory/retrieval.py`) replaced it. The user-facing setting
-`cog.mem_recent_turns` (default 24, maximum 80) and `cognition/context_budget.py` now decide
-how much history and memory enter the prompt, and what recall found keeps a floor of a third
-of the window for memory context.
+The user's setting `cog.mem_recent_turns` (default 24, maximum 80) and `cognition/context_budget.py` decide how much
+history and memory enter the prompt, and what recall found keeps a floor of a third of the window.
 
-## The time is stated once, and the brief changes only where the turn does (3.0.199)
+## The time is stated once, and the brief changes only where the turn does
 
-Four prompts each wrote the time in their own words: the brief, both closing blocks of
-`_build_enhanced_system` and the greeting and correction prompts, so a reply prompt said it twice
-and only one wording was held to the real parts of the day. `reflection.clock_line` is now the one
-statement, built from `part_of_day`'s own table of hours, and each prompt carries it once in its
-closing lines. The brief no longer repeats the message (it is the prompt's last turn): with the
-message and the clock among its first lines, every turn's prompt parted from the previous one
-there, and the model read again what had not changed. A brief cut to fit (`_cap_text`) ends at a
-line (`context_budget.head_within`): cut at a character count on a 4096 window, it handed the
-model a fragment and none of its facts. On 37 replayed turns at a 4096 window, 6% less of each
-prompt is read again and every recall fact is still in the prompt. A persona head of a fixed
-share of the window for small models was measured too, and dropped: it lost a recalled fact and
-read more.
+`reflection.clock_line` is the one statement of the time, built from `part_of_day`'s own table of hours, and each prompt
+carries it once in its closing lines. The brief does not repeat the message, which is the prompt's last turn: with the
+message or the clock near its start, every turn's prompt would part from the previous one there, and the model would read
+again what had not changed. A brief cut to fit (`_cap_text`) ends at a line (`context_budget.head_within`).
 
 ## Retrieved evidence can't be cut away by an oversized-prompt truncation
 
@@ -432,25 +418,11 @@ is not enough — if the assembled system prompt then overflows the model's cont
 whatever truncates it back down to size has to know where the evidence lives, or it can cut the
 one thing the whole grounding pipeline exists to protect.
 
-`_get_chat_response`'s hard prompt-size guard used to slice the oversized prompt by raw
-character position: keep the first half, keep the last half, drop the middle. Its own comment
-claimed this kept "the grounded-evidence tail (appended last)" — wrong. `_build_enhanced_system`
-actually writes SITUATION BRIEF and CONVERSATION HISTORY between the persona head and a closing
-block of generic RESPONSE DISCIPLINE rules, so on a heavily-retrieved turn (a large brief plus a
-large history) the blind slice could land past the evidence block on both ends, keeping only
-persona boilerplate and rules with zero retrieved memory inside them. A chain-of-thought turn hit
-this live: retrieval genuinely found real memory (11 items in the time window, 36 turns, 4575
-chars assembled), but the truncated prompt handed to the model contained none of it, and the
-final answer truthfully — from what it was shown — denied any relevant memory existed.
-
-`_truncate_system_prompt_preserving_evidence` (`kernel/stages/generation.py`) fixes this by
-finding the SITUATION BRIEF / CONVERSATION HISTORY span first and keeping it whole; only the
-persona/rules head and the closing-rules tail around it get shrunk first. When the evidence itself
-is too long, memory loses its weakest lines and the brief is cut to what is left
-(`_evidence_within`). Cutting a hole in the middle took the best-ranked memories, which stand first:
-on a model that holds 2,047 tokens the fact asked for was in 10 of 30 prompts, and in 30 of 30 since.
-Every path that builds a reply, the streamed one included, uses this one cutter. See
-`tests/test_evidence_survives_prompt_truncation.py`.
+`_truncate_system_prompt_preserving_evidence` (`kernel/stages/generation.py`) finds the SITUATION BRIEF / CONVERSATION
+HISTORY span first and keeps it whole; the persona and rules around it are shrunk first. When the evidence itself is too
+long, memory loses its weakest lines and the brief is cut to what is left (`_evidence_within`); nothing is cut from the
+middle, where the best-ranked memories would go. Every path that builds a reply, the streamed one included, uses this one
+cutter. `tests/test_evidence_survives_prompt_truncation.py` holds it.
 
 **How a line of evidence is written.** The words come first and what is known of them after:
 `my ferry leaves from the north quay [memory_id=7 status=verified | 2026-03-04 09:30]`

@@ -34,7 +34,7 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,058 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
+**215,061 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
 an embedded dashboard) and **643 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |

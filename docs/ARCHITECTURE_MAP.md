@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,058 lines** · **674 modules** |
+| `eli/` Python | **215,061 lines** · **674 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -27,7 +27,7 @@
 |---|---:|---:|---|
 | `eli/runtime/` | 102 | 35,907 | grounding, evidence, devices |
 | `eli/execution/` | 97 | 23,426 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 72 | 25,338 | **`main_window/`** + **`labs/`** |
+| `eli/gui/` | 72 | 25,341 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 26,710 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,963 | STT, TTS, vision, gaze |

@@ -1,10 +1,5 @@
 # ELI Runtime Surfaces, Planning, World, Tools & Plugins
 
-> S12 learning via `learning_coordinator.py`; goal
-> autogenesis feeds the proactive stack. Task records gained an explicit resume path
-> and a World bridge (ported from v2); habit learning is now gated against ELI's own
-> automated actions.
-
 The remaining subsystems: the `runtime/` response/introspection surfaces, the
 proactive planning layer, the "world"/autonomy model, and the tools + plugin
 system.
@@ -27,19 +22,10 @@ the live system:
 - **Operator feed**: `operator_feed.py`,
   `operator_state.py`.
 
-> **Over-fragmentation flag (the headline weakness for this group):** there are
-> ~15 closely-related modules here doing "render a grounded user-visible
-> answer / introspect runtime" with overlapping responsibilities (three
-> `personal_memory_*` renderers alongside the response-contract and
-> user-visible-surface modules).
-> This is the clearest "added beside, not folded in" cluster in the codebase and
-> the prime consolidation target — it should collapse to a handful of well-named
-> modules with clear ownership of "who produces the final string."
-
-## Planning / proactive (`eli/planning/`, 5.6k LOC)
+## Planning / proactive (`eli/planning/`)
 
 Background cognition + goal/queue machinery:
-- `proactive_daemon.py` (1.2k) — the **self-improvement / proactive** loop. Uses
+- `proactive_daemon.py` — the **self-improvement / proactive** loop. Uses
   a two-DB split: reads user-facing memory/conversation from the **user DB**,
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.
@@ -48,10 +34,10 @@ Background cognition + goal/queue machinery:
   clock drives it. The daemon ticks after the owner's turns, in the pause that follows, and when a goal falls due
   (`goal_store.next_due`). A newer release is looked up once in a run of ELI and scheduled once for each release.
   Training is scheduled when a target has reviewed examples it was not trained on yet, told by a hash of its
-  example file: "ready" used to mean only that the programs and the base model were there. Both go through
+  example file. Both go through
   `schedule_request(kind=...)`, with the same gates as when the owner asks.
 - **Notices are told once** (`attention_queue.append_attention(about=, news=)`): the same thing is not filed again
-  until what it says changes, or it stopped being so in between (`no_longer`). Time windows used to decide this.
+  until what it says changes, or it stopped being so in between (`no_longer`).
 - `goal_store.py`, `proposal_queue.py`, `proposal_adapters.py`,
   `attention_queue.py`, `jobqueue.py`, `operator_goal_actions.py`, `habits.py` —
   goal persistence, capability-proposal queue, attention prioritisation, a job
@@ -113,7 +99,7 @@ Background cognition + goal/queue machinery:
   ("continue the greenhouse project" routes to `RESUME_TASK`), and the answer says when it was last touched.
   `close_task(goal_id)` is the explicit completion path, never inferred. Opening or closing a task also notifies
   the World system (below).
-- **Habit-learning integrity** (2026-09-30, ported from v2): `_learn_from_result`'s writes into
+- **Habit-learning integrity**: `_learn_from_result`'s writes into
   `habit_events` — the table `detect_habits` mines for recurring routines — are gated on whether
   the triggering call actually came from the user (`_is_autonomous_source()`, shared by
   `eli/kernel/engine.py` and `eli/kernel/stages/memory_commit.py`'s `MemoryCommitMixin` via
@@ -137,8 +123,7 @@ A goal is worked one step at a time until each thing it asks for has been shown 
 **A message becomes one** (`EXECUTE_GOAL`) without being called a goal, in two cases (`execution/route_contracts.py`):
 
 - One of its instructions can only be carried out on what an earlier one finds (`goes_by_what_was_found`): "list the
-  files in ~/kite and delete the empty ones", "find my notes about the garden and open them". These had only their first
-  part done. Instructions that stand by themselves ("open firefox and play some jazz") are run one after the other, and
+  files in ~/kite and delete the empty ones", "find my notes about the garden and open them".  Instructions that stand by themselves ("open firefox and play some jazz") are run one after the other, and
   "and tell me what it says" is answered in the reply.
 - No action takes it as it stands, and it tells ELI to do something to a file or folder it names
   (`asks_for_work_here`): "delete every .tmp file in ~/kite, in its subfolders too".
@@ -156,7 +141,6 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    instruction beside it.
 2. **The next step** (`next_step`) is two short questions: which action, chosen from what each one does and how often it
    has worked here, then its arguments. The decoder is held to actions that exist and to the arguments each one takes.
-   All actions with their arguments filled the 4,096 tokens a fresh install loads a model with, and the answer was cut.
    What ELI can do to itself is one entry until it is picked, and working another app by hand comes last. The model
    reads what every earlier step gave, the newest in most detail, and which files of a folder no step has opened.
    A step can also be to **think** (`WORK_OUT`, `effectors/thinking.py`): an order, a rule, which one is meant. The answer
@@ -217,10 +201,10 @@ The owner's own goals are worked once approved, or straight away when the operat
 making up, gathering files, using what it was told before, repairing, deleting only what was asked, reasoning, learning a rule, reading who is upset, writing),
 finished without help and judged by what their folder holds. See `tools/eval/README.md` for the results so far.
 
-## World / autonomy model (`eli/world/`, 7.9k LOC)
+## World / autonomy model (`eli/world/`)
 
 The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
-"anomaly room" — intended behaviour, see memory `eli-emergent-voice`):
+"anomaly room"):
 - **Who the feed is for** (`spatial_feed.py`): the message the local server gives a body is made
   for its caller. The owner's carries ELI's records (`shown.items`, the thoughts on its mind, what
   is coming up, the evidence, the books, what happened lately and the log). A caller who is not
@@ -229,7 +213,7 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   says it keeps the records it was sent (capability `kept-records`) gets each record whole once
   and as `{"id", "kept": true}` while it is unchanged on that link (`spatial_feed.lighten`);
   `tests/fixtures/world_feed_v2_contract.json` holds the message's shape.
-- **Thoughts in the feed** (2026-11-04): the world feed carries ELI's thoughts lately
+- **Thoughts in the feed**: the world feed carries ELI's thoughts lately
   (`eli/cognition/thoughts.py`: what it recalled, believed, read a sentence as, made, tried and
   proposed, each with why, how sure, what it decided and what became of it), under `thoughts` with
   the capability `thoughts`, and `GET /v1/world/thoughts?room=&kinds=` serves them by room; a body
@@ -239,7 +223,7 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   (`eli/cognition/curiosity.py`), not the oldest; an act that made something is a figure (kind `act`)
   settled wrong when the user takes it back (`building.apply` undo → `urges.undone`) and right when it
   stood a day; a kind of moment whose acts keep being taken back is let go of, and the thought says so.
-- **Moments from thoughts, and notes** (2026-11-05, `urges.thought_moments`): ELI's thoughts of the last
+- **Moments from thoughts, and notes** (`urges.thought_moments`): ELI's thoughts of the last
   day that are moments too (a surprise, a conflict, a proposal, a diagnosis, a memory let go, a recall
   that proved wrong) join the event moments in `waiting()`, each acted on once (`acted_thoughts` in the
   own-room space). Unasked, the composer offers op `note` (`composer.ALL_OPS`, grammar rule `note`): the
@@ -256,7 +240,7 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   counts; a finding: its lines), with the instruction to answer from that record and say what it does not
   hold. `routing/intents/world_held.route_world_held` (before `self_report`) keeps a question about the
   held sheet in conversation (`router.held_note_chat`).
-- **Games set at once; the range** (`games.py`): a game is no longer the model's layout. `quick` builds the
+- **Games set at once; the range** (`games.py`): `quick` builds the
   spec by rules (`rules_for`: `FIRST` for the first of a kind, then a step `STEP` harder when the last of
   that kind went two in three or better, kinder at one in three or worse, from the last game's own count
   and pace; the shape the user named; the room's light as colour), `compose` sets it immediately, and
@@ -274,55 +258,31 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   curiosity is the mean size of the sitting's surprises. The rest still ease by event.
 - `agency/autonomy_engine.py` — `EliWorldAutonomyEngine`: ingests world events,
   maintains awareness/autonomy state. `_apply_action` handles `CREATE_OBJECT` and
-  (2026-09-30, ported from v2) `RETIRE_OBJECT` — previously declared in the schema
-  with zero handler, the only way a `WorldObject.retired` flag ever gets set.
+  `RETIRE_OBJECT`, the one way `WorldObject.retired` is set.
   Opening a task creates a per-task workbench object (`_create_task_object_action`,
   linked via `WorldObject.links` so it's distinct from the shared template+room-keyed
   object every other `project_workbench` trigger reuses); closing a task retires it.
-- `local_world_bridge.py` — `append_event`, `get_world_state`. Its own suggestions, and the
-  daemon's handler for them, were removed in 3.0.195: they repeated what ELI's goals already
-  propose (`goal_autogenesis`), from awareness readings nothing grounded.
+- `local_world_bridge.py` — `append_event`, `get_world_state`.
 - `world_event_bus.py` — `fire_confidence_event(...)` etc.; the engine feeds
   bus-dispatch confidence here (non-blocking world-awareness feed).
 - `core/schemas.py` — `WorldEvent`, `AwarenessState`.
 - `renderers/pyside6/world_scene.py` + `world_panel.py` — a **visual** "ELI's
   World" panel.
-- `persistence/storage.py` — world-state persistence. Three properties were added
-  after live faults (2026-08-09/10) and are load-bearing:
-  * **Absolute paths.** `world_dir()` resolves through `get_paths()`. The journal,
-    provenance ledger and snapshot modules previously kept relative
-    `Path("artifacts/world/...")` constants and wrote wherever ELI was launched
-    from — a different place from `~` than from the project directory, and in a
-    packaged build a failed write to `/artifacts`.
-  * **Schema-tolerant load.** `_fit()` builds each dataclass from the saved dict
-    while ignoring fields it no longer declares. Before it, one unknown key made
-    `AwarenessState(**data)` raise, `load()` caught it, filed the state as
-    `.corrupt_*` and returned a fresh default world — so a single renamed field
-    would silently wipe the user's rooms, objects, goals and habits on upgrade.
-    Two of the five corrupt backups on the dev machine parse as valid JSON; they
-    were condemned by exactly this and nothing else.
-  * **Bounded logs.** `actions.jsonl` reached 41 MB / 80,576 lines because nothing
-    rotated it. `_trim_jsonl` keeps the newest 20,000 lines (counted, not
-    size-capped, so a trim never splits a JSON record) and checks on the first
-    append of each process plus every 250 thereafter — the per-process counter
-    alone meant a short session never trimmed at all.
+- `persistence/storage.py` — world-state persistence:
+  * **Absolute paths.** `world_dir()` resolves through `get_paths()`, so it is one place wherever ELI is started from.
+  * **A load that takes other versions' files.** `_fit()` builds each dataclass from the saved dict and ignores fields it
+    does not declare, so an upgrade keeps the user's rooms, objects, goals and habits.
+  * **Bounded logs.** `_trim_jsonl` keeps the newest 20,000 lines of `actions.jsonl`, checked on the first append of each
+    process and every 250 after.
 
-## Tools (`eli/tools/`, 5.9k LOC)
+## Tools (`eli/tools/`)
 
 - `image_engine/` (the package under `eli/tools/image_engine/image_engine/`: `service.py`,
   `visual_core.py`, `plotting.py`, `prompt_compiler.py`, `quality.py`, `project_analyzer.py`,
   `memory.py`): Pillow/numpy base image generation with an optional diffusers path, the
   bundled fallback.
-- **Weak / watch:**
-  1. **`runtime/` over-fragmentation** — ~15 overlapping response/introspection
-     modules. Highest-value consolidation in the project after the god-files.
-  2. The planning queues (`goal_store`/`proposal_queue`/`attention_queue`/
-     `jobqueue`) overlap conceptually and could likely unify into one
-     work-queue abstraction.
-  4. Plugin registry points at an `eli-plugins/registry` GitHub URL — fine as
-     opt-in, but ensure it degrades cleanly offline (the bundled fallback
-     exists; verify it's always used when the network is absent).
-  5. **Self-upgrade/LoRA were pull-only — RESOLVED 2026-09-18** —
-     `autonomy_scheduler.py` decides on its own, in `goal_driven` mode,
-     when to schedule a `self_upgrade` check or a `lora` retrain, instead of
-     requiring an explicit human ask or pre-schedule every time.
+
+## Where it is still weak
+
+1. **`runtime/` has many modules with close jobs**: status reports, introspection and the wording of an action's result.
+2. **Four queues** (`goal_store`, `proposal_queue`, `attention_queue`, `jobqueue`) hold kinds of waiting work that could be one.

@@ -904,7 +904,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `labs/workspaces_tab.py` | 420 | Workspaces tab. |
 | `license_dialog.py` | 292 | Licence activation and purchase dialogs. |
 | `main_window/_common.py` | 145 | Shared imports, constants and helpers of the main window. |
-| `main_window/_mixins/chrome_io.py` | 1806 | `ChromeIoMixin`: window chrome, input and output. |
+| `main_window/_mixins/chrome_io.py` | 1809 | `ChromeIoMixin`: window chrome, input and output. |
 | `main_window/_mixins/conversation.py` | 1502 | `ConversationMixin`: sending a message, the reply, and the media controls that run without a model. |
 | `main_window/_mixins/features.py` | 737 | `FeaturesMixin`: feature toggles and their handlers. |
 | `main_window/_mixins/image.py` | 208 | `ImageMixin`: image generation and attachments. |

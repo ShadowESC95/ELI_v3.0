@@ -83,7 +83,7 @@ Columns added to `memories`: `event_ts`, `seen_count`, `last_seen`, `last_recall
   is reinforced by `record_recall_outcome(ids, helped=True)`, which the engine calls when the next
   user message does not correct the answer those memories went into; a correction lowers the weight
   and increments `corrected_count`. A wrong memory that keeps being retrieved cannot make itself
-  stronger. `recall_count` now means answers a memory helped with, and only that protects a row
+  stronger. `recall_count` counts the answers a memory helped with, and only that protects a row
   from archiving.
 - **How readily it comes to mind.** Keeping and recalling are two things. The forgetting curve says
   how long a row is kept; how readily it is recalled follows ACT-R: a base-level activation summed
@@ -221,8 +221,7 @@ A single class that owns most persistent concerns:
   `save_session_summary`, `get_session_summaries`.
 - **Habits**: `log_habit_event`, `get_habit_events`, `add_habit_rule`, `get_habit_rules`,
   `get_detected_habits`, `record_habit_run`. `log_habit_event` writes from the engine's
-  `_learn_from_result` (`eli/kernel/stages/memory_commit.py`'s `MemoryCommitMixin`, 2026-09-30,
-  ported from v2: gated on `source` — a habit-scheduler-fired turn doesn't write here, so
+  `_learn_from_result` (`eli/kernel/stages/memory_commit.py`'s `MemoryCommitMixin`: gated on `source` — a habit-scheduler-fired turn doesn't write here, so
   ELI's own automation can't reinforce itself as fresh evidence of a routine when
   `detect_habits` later mines this table for recurrence).
 - **Self-improvement and learning**: `log_learning_event`, `log_failure`, `log_correction`,
@@ -237,7 +236,7 @@ A single class that owns most persistent concerns:
 
 ## Schema
 
-The blank `user.sqlite3` template holds 35 tables and four FTS5 indexes. `memories`
+The blank `user.sqlite3` template holds 34 tables and four FTS5 indexes. `memories`
 (+ `memories_fts`), `memories_archive`, `memory_meta`, `memory_links`, `memory_lineage`, `memory_claims`, `semantic`,
 `conversation_turns` (+ FTS), `conversations`, `session_summaries`, `kg_entities` (+ FTS), `kg_relations`, `recall_log`,
 `runtime_events`, `learning_replay`, `observations`, `habits`, `habit_events`, `habit_rules`,
@@ -245,12 +244,12 @@ The blank `user.sqlite3` template holds 35 tables and four FTS5 indexes. `memori
 `improvements`, `capability_proposals`, `emotion_events`, `thoughts`, `working_memory_pins`,
 `pattern_backfill_log`, `fact_backfill_log`, `news_articles` (+ FTS), `news_reflections`. `agent.sqlite3` is a
 memory store too (`get_agent_memory`): the memory schema, `agent_dispatches`, `agent_metrics`, `lessons` and the
-self-improvement tables (`code_patches`, `self_repair_steps`), 32 tables in all.
+self-improvement tables (`code_patches`, `self_repair_steps`), 31 tables and two FTS5 indexes in all.
 
 Every table is built on the first run (`core/init_data.init_all_data`), each by the code that owns it, and the
 templates are that first run with no rows. `tools/seed_template_dbs.py --check` (run by the suite) fails on a
 table the code creates that the first run does not build, so a table made only on first use cannot be missing from a
-new install again: until 3.0.198 the templates were four files and the agent store's held 2 tables.
+new install.
 
 `emotion_events` is owned by `cognition/emotion_timeline.py`, not the `Memory` class: it opens
 `user.sqlite3` directly and creates its table on first use. Columns: `ts`, `user_id`,
@@ -355,7 +354,7 @@ to be answered from.
 - **Search** (`search`): FTS5 BM25 over the question's content words and cosine over the
   vectors, fused by reciprocal rank. A question that names a document stays inside that
   document: two words of its title, or one when the question is about a document or a pack
-  ("the harbour pack"). One title word said in passing no longer pulls the document in; "that file" means the one read last; a file attached to the
+  ("the harbour pack"). One title word said in passing does not pull the document in; "that file" means the one read last; a file attached to the
   message is stored before the search and the search stays inside it. Asked nothing about
   documents (`strict`), a passage is offered only at cosine >= 0.70, or >= 0.64 with at least
   half the question's content words in it (thresholds measured on the nomic embedder, where
@@ -454,7 +453,7 @@ regresses one fails the suite.
   noise filtering that keeps ELI's own reflections out of recall; embedder serialisation that
   avoids the segfault.
 - **Weak:**
-  1. `memory.py` is a 5.7k-line class spanning unrelated concerns (semantic, conversation,
+  1. `memory.py` is a 4.6k-line file whose one class is made of unrelated concerns (semantic, conversation,
      habits, learning, failures, capabilities, upkeep). It wants splitting along those seams.
   2. **Schema sprawl.** `memories` and a legacy `memory`, `conversations` and
      `conversation_turns`, plus a standalone `semantic` table; inline column detection
@@ -477,8 +476,7 @@ inside the exact period asked about, a reduced share when a retriever found it b
 ## Recent-history window
 
 The user-facing tunable `cog.mem_recent_turns` (Settings ▸ Cognition; default 24, maximum 80)
-controls how many recent turns enter the prompt. `RECENT_HISTORY_CAP` no longer exists (the old
-memory-evidence module was removed); the prompt assembler and `context_budget` do the
+controls how many recent turns enter the prompt. The prompt assembler and `context_budget` do the
 budgeting, and what recall found keeps a floor of a third of the window on every turn, however the question is worded.
 
 The window holds this conversation only (`evidence_format.this_conversation`): turns older than

@@ -199,4 +199,5 @@ def test_settings_removes_a_made_voice_after_asking(tmp_path):
     seen = _run("remove_voice", tmp_path)["seen"]
     assert seen["listed"] and seen["enabled_on_it"], seen
     assert "Garden Voice" in seen["asked"] or "garden" in seen["asked"].lower(), seen
+    assert seen["alone"], "the start-up window opened on top of the question"
     assert not seen["listed_after"] and not seen["clones"] and not seen["enabled_after"], seen
