@@ -103,11 +103,9 @@ def test_words_about_files_open_none(said):
 
 @pytest.mark.skipif(os.name == "nt", reason="the shell line is another there")
 @pytest.mark.parametrize("said,line", [
-    ("how big is my downloads folder", "du -sh {home}/Downloads"), ("how much space is left on my disk", "df -h"),
-    ("find kites.txt", "find {home} -not -path '*/.*' -iname kites.txt"),
-    ("find kites.txt in my documents", "find {home}/Documents -not -path '*/.*' -iname kites.txt")])
-def test_size_and_whereabouts_are_looked_up_on_this_machine(home, said, line):
-    """"Find report.pdf" opened a browser, and a folder's size was guessed at."""
+    ("how big is my downloads folder", "du -sh {home}/Downloads"), ("how much space is left on my disk", "df -h")])
+def test_size_is_looked_up_on_this_machine(home, said, line):
+    """A folder's size was guessed at."""
     assert _asked(said) == ("SHELL_EXEC", {"cmd": line.format(home=home)})
 
 

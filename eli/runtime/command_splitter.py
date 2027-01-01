@@ -70,12 +70,12 @@ def _trim_trailing_chatter(seg: str) -> str:
     title and was searched verbatim.
 
     Conservative on purpose: only cut at a '. ' / '! ' / '? ' boundary when the tail is
-    ≥3 words and is NOT itself imperative — so short titles with internal punctuation
+    ≥3 words and is NOT itself imperative ("also set an alarm" is) — so short titles with internal punctuation
     ('play mr. brightside') and any genuinely chained command survive untouched."""
     for mt in re.finditer(r"[.!?]\s+", seg):
         head = seg[:mt.start()].strip(" ,.")
         tail = seg[mt.end():].strip()
-        if not head or _IMP_START.search(tail):
+        if not head or _IMP_START.search(tail) or starts_instruction(tail):
             continue
         if len(tail.split()) >= 3:
             return head

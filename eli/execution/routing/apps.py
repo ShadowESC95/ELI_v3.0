@@ -7,6 +7,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.routing._helpers import _mk
+from eli.execution.routing.email_asked import email_to_write
 from eli.execution.routing.command_parser import (_in_ordinary_words, _instruction, _known_by_name, _names_another_action, last_object,
                                                   names_an_app, read)
 
@@ -170,6 +171,8 @@ def done_by_hand(text: str) -> Optional[Dict[str, Any]]:
     something, fill in a form, sign in ("text editor" is a thing). A task to work out, or work on the screen when that is where it is said to be.
     Text given with it after a colon is to be answered in the chat ("reply to this message: ...")."""
     told = str(_instruction(" ".join(str(text or "").split())) or "")
+    if (mail := email_to_write(told)) and not _ON_THE_SCREEN.search(told):
+        return mail
     from eli.perception.reply_language import is_an_english_word
     noun = re.fullmatch(r"(?:e-?mail|text|message|dm)\s+(\w+)[.!?]*", told, re.I)
     if not _BY_HAND.match(told) or noun and is_an_english_word(noun.group(1).lower()) or re.match(r"[^:]{0,60}\b(?:this|that|following)\b[^:]{0,30}:", told):

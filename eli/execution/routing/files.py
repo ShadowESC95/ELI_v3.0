@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
 from eli.execution.routing._helpers import _mk
+from eli.execution.routing.files_sought import sought
 from eli.system.named_files import folders_by_place
 from eli.execution.routing.command_parser import missing_place
 
@@ -406,16 +407,13 @@ def _sized(asked: str, names: List[str]) -> Optional[Dict[str, Any]]:
 
 
 def _found(asked: str, names: List[str]) -> Optional[Dict[str, Any]]:
-    """Where a file said by name is: looked for under the home folder, never in a browser."""
-    sought = _FINDS.match(asked)
-    name = names[int(sought.group("at"))] if sought else ""
-    if not name or "/" in name or "\\" in name:
-        return None
-    where = _folder(sought.group("of"), names) if sought.group("of") else os.path.expanduser("~")
-    if not where:
-        return None
-    line = f'where /r "{where}" "{name}"' if os.name == "nt" else f"find {shlex.quote(where)} -not -path '*/.*' -iname {shlex.quote(name)}"
-    return _mk("SHELL_EXEC", {"cmd": line}, 0.92, matched_by="parser.find_file", entities={"name": name})
+    """Where a file is, said by its name or by what is known of it."""
+    exact = _FINDS.match(asked)
+    name = names[int(exact.group("at"))] if exact else ""
+    if name and "/" not in name and "\\" not in name:
+        where = _folder(exact.group("of"), names) if exact.group("of") else ""
+        return None if where is None else _mk("FIND_FILES", {"name": name, **({"where": where} if where else {})}, 0.92, matched_by="parser.find_file", entities={"name": name})
+    return None if _MARK.search(asked) else sought(asked, lambda said: _folder(said, names))
 
 
 def _of_each_file(told: str, names: List[str]) -> Optional[Dict[str, Any]]:

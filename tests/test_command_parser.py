@@ -599,8 +599,10 @@ def test_a_look_asked_for_first_is_not_lost_to_the_folder_named_after_it(folders
 
 def test_an_opened_app_does_not_make_a_task_of_commands_said_after_it():
     from eli.execution.router_enhanced import route
-    read = route("open spotify and play lanterns by vessel, and compose an email to dana. also set an alarm for 30 minutes")
+    read = route("open spotify and play lanterns by vessel, and write a poem about dana. also set an alarm for 30 minutes")
     assert read["args"]["agreed"]["commands"] == ["open spotify", "play lanterns by vessel", "set an alarm for 30 minutes"]
+    all_told = route("open spotify and play lanterns by vessel, and compose an email to dana. also set an alarm for 30 minutes")
+    assert all_told["args"]["commands"] == ["open spotify", "play lanterns by vessel", "compose an email to dana", "set an alarm for 30 minutes"]
     assert route("pots and pans are in the kitchen")["action"] == "CHAT"
 
 
@@ -609,8 +611,8 @@ def test_every_command_of_a_list_is_its_own_step_and_what_is_not_one_is_answered
     from eli.execution.router_enhanced import route
     assert route("open spotify, play lanterns by vessel and set a timer for 5 minutes")["args"]["commands"] == \
         ["open spotify", "play lanterns by vessel", "set a timer for 5 minutes"]
-    held = route("open spotify, play lanterns by vessel and write an email to dana")["args"]["agreed"]
-    assert (held["commands"], held["tasks"]) == (["open spotify", "play lanterns by vessel"], ["write an email to dana"])
+    held = route("open spotify, play lanterns by vessel and write a poem about rain")["args"]["agreed"]
+    assert (held["commands"], held["tasks"]) == (["open spotify", "play lanterns by vessel"], ["write a poem about rain"])
 
 
 @pytest.mark.parametrize("said, why", [

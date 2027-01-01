@@ -40,6 +40,8 @@ def test_facts_are_populated_from_the_live_system():
     guessing — that is the whole point of the module — so absence is correct and
     a wrong number would not be.
     """
+    from eli.body.source import Source
+    Source().look()
     f = get_self_facts()
     for key in ("version", "install_kind", "databases", "components"):
         assert key in f, f"missing fact: {key}"

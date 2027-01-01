@@ -113,6 +113,8 @@ _add("App & window control", "OPEN_POWER_SETTINGS", "Open power settings", "“o
 _add("App & window control", "OPEN_NETWORK_BROWSER", "Open network settings", "“open network settings”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_COMMUNICATION_HUB", "Open the comms hub (mail/chat apps)", "“open communication hub”", shown="quick", direct=True, takes={},
      whole=("communication hub", "open the communication hub", "access communication hub", "launch communication hub"))
+_add("App & window control", "WRITE_EMAIL", "Write an email and open it in the user's mail program, filled in, for them to send", "“write an email to anna@example.com saying I will be late”", "“draft an email to my landlord about the broken boiler”", shown="always", direct=True,
+     takes={"to": "the address or the person", "subject": "its subject", "body": "all of its text, when they gave it", "about": "what it should say", "site": "gmail, outlook or yahoo"})
 _add("App & window control", "OPEN_MEDIA_HUB", "Open the media hub", "“open media hub”", shown="quick", direct=True, takes={})
 _add("App & window control", "TILE_WINDOWS", "Tile windows in a grid", "“tile windows”", "“2x2 grid”", "“4x2”", shown="quick", direct=True, takes={})
 _add("App & window control", "MAXIMISE_WINDOW", "Maximise a named app's window (args: name), or the focused one when none is named", "“maximise firefox”", "“maximise the window”", shown="quick", takes={"name": "the app"})
@@ -187,6 +189,9 @@ _add("Files & notes", "UNDO", "Put back what ELI last changed on disk: a file it
      whole=("undo", "undo it", "undo this", "undo that", "undo the last change", "put it back", "put that back", "put it back the way it was", "take that back", "revert that", "revert it", "roll that back"), takes={"goal": "the task to undo; nothing for the last change"})
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True, takes={"path": "the file"}, needs=("path",))
 _add("Files & notes", "LIST_DIR", "List a directory", "“list the files in ~/Documents”", shown="quick", direct=True, takes={"path": "the folder"})
+_add("Files & notes", "FIND_FILES", "Find files on this computer by name, kind, folder, date or the words written in them", "“find the pdf on my desktop”", "“which files mention the harbour project”", "“find the newest file in my downloads”", shown="always", direct=True,
+     takes={"name": "words of its name or what it is about", "kind": "pdf, picture, spreadsheet, folder and so on", "where": "the folder to look in", "contains": "words written in it",
+            "when": "when it was changed", "order": "newest, oldest, biggest or smallest"})
 _add("Files & notes", "FILE_AUDIT", "Count the files in each folder of ELI's code, or of a folder named",
      "“audit your files”", shown="quick", runs={w: {} for w in ("file audit",)},
      whole=("file audit", "do a file audit", "perform a file audit"),

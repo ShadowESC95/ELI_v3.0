@@ -59,7 +59,7 @@ def _leave_open(text):
 def test_an_offer_eli_carries_out_by_writing_is_kept_in_the_users_words():
     assert _kinds(WRITING) == [(None, "task", "walk me through how the search actually works")]
     assert _kinds("That is the short version. Want me to elaborate?") == [(None, "task", "elaborate")]
-    assert _kinds("Shall I draft the email to John?") == [(None, "task", "draft the email to John")]
+    assert _kinds("Shall I draft the email to John?") == [(None, "action", "draft the email to John")]
     assert _kinds("I could show you your options?") == [(None, "task", "show me my options")]
 
 
@@ -973,7 +973,7 @@ def test_an_offer_with_no_action_behind_it_is_not_kept():
     turn that wrote a pretend tool call."""
     assert pp.read_reply("Do you want me to extract that log now?")["items"] == []
     assert pp.read_reply("If you'd like, I can suggest checking the logs for errors.")["items"] == []
-    assert _kinds("Want me to draft the email to the landlord?") == [(None, "task", "draft the email to the landlord")]
+    assert _kinds("Want me to draft the email to the landlord?") == [(None, "action", "draft the email to the landlord")]
 
 
 def test_a_line_that_describes_is_not_a_step_and_a_rhetorical_close_is_not_a_question():
