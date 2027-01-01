@@ -77,8 +77,8 @@ def _first_run(prefix: str) -> tuple[Path, list]:
         os.environ[var] = str(staging / sub)
     os.environ["ELI_DB_DIR"] = str(staging / "data" / "db")
     os.environ["ELI_PERSONA_AUTO_PATH"] = str(staging / "config" / "persona.auto.txt")
-    for var in ("ELI_USER_DB", "ELI_MEMORY_DB", "ELI_AGENT_DB"):
-        os.environ.pop(var, None)
+    for var in [v for v in os.environ if v.startswith("ELI_") and v.endswith("_DB")]:   # a store placed elsewhere
+        os.environ.pop(var)
 
     from eli.core.init_data import init_all_data
 

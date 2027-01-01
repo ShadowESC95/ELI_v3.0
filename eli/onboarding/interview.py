@@ -300,6 +300,13 @@ def _gpu_offload_active() -> bool:
         return False
 
 
+def _asks_the_person(said: str) -> bool:
+    """Whether it is a question put to the person. A small model wrote out its own thinking instead ("The user has not given any
+    information yet. My task is to ask ..."), and that was the first thing ELI said to them."""
+    return bool(re.search(r"\?[\s)\"'\u201d\u2019*]*$", said) and re.search(r"\byou", said, re.I)
+                and not re.search(r"\bthe user\b|\bmy task\b|\bthe instructions?\b", said, re.I))
+
+
 def _llm_question(step: str, answers: Dict[str, Any]) -> Optional[str]:
     """Generate the next onboarding question with the local model.
     Returns None on any problem so the caller falls back to the scripted question."""
@@ -326,7 +333,7 @@ def _llm_question(step: str, answers: Dict[str, Any]) -> Optional[str]:
         usr_p = f"What you know so far: {_known_facts(answers)}. Now ask about: {topic}. {extra}".strip()
         out = _unwrap_generate(_llm.generate(sys_p, usr_p, max_tokens=90, temperature=0.8))
         q = out.strip().strip('"').split("\n\n")[0].strip()
-        if not q or len(q) < 12 or len(q) > 400:
+        if len(q) < 12 or len(q) > 400 or not _asks_the_person(q):
             return None
         if any(m in q for m in ("A)", "B)", "1)", "2)", "<|", "•", "```")):
             return None

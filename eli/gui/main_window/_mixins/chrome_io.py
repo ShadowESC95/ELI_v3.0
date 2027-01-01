@@ -1161,7 +1161,9 @@ class ChromeIoMixin:
                 return
             if getattr(self, "_startup_model_prompt_done", False):
                 return
-            if QApplication.activeModalWidget() is not None:   # one question at a time
+            asking = QApplication.activeModalWidget() is not None   # one question at a time, and its answer acted on first
+            if asking or getattr(self, "_was_asking", False):
+                self._was_asking = asking
                 QTimer.singleShot(600, self.maybe_run_first_time_setup)
                 return
             self._startup_model_prompt_done = True

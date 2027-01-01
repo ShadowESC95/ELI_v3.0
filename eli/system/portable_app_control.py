@@ -85,7 +85,7 @@ def _clean_exec_field(exec_line: str) -> list[str]:
 
 def _linux_desktop_dirs() -> list[Path]:
     dirs = [Path.home() / ".local/share/applications"]
-    for base in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":"):
+    for base in (os.environ.get("XDG_DATA_DIRS") or os.pathsep.join(("/usr/local/share", "/usr/share"))).split(os.pathsep):
         if base:
             dirs.append(Path(base) / "applications")
     return dirs

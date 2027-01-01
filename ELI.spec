@@ -25,6 +25,7 @@ Design notes
   packaging/pyinstaller/rthook_eli_frozen_paths.py.
 """
 
+import importlib
 import os
 import re
 import subprocess
@@ -401,8 +402,15 @@ for _m in ("spacy", "spacy-legacy", "spacy-loggers", "thinc", "misaki", "confect
 for pkg in _NEURAL_PKGS:
     datas += _optional_collect(pkg, data=True)
 # dist-info metadata for anything queried via importlib.metadata at import (transformers asks for
-# torchcodec's version, and reads a missing one as a failed import of what it was loading).
-for _m in ("torchcodec", "torch", "torchaudio", "transformers", "numpy"):
+# torchcodec's version, and reads a missing one as a failed import of what it was loading). It and
+# diffusers check the version of every package on their own lists that is there.
+_asked_for = {"torchcodec", "torch", "torchaudio", "transformers", "diffusers", "numpy"}
+for _pkg in ("transformers", "diffusers"):
+    try:
+        _asked_for |= set(importlib.import_module(f"{_pkg}.dependency_versions_table").deps)
+    except Exception as _e:
+        print(f"[ELI.spec] {_pkg}'s list of what it checks was not read: {_e}")
+for _m in sorted(_asked_for - {"python"}):
     try:
         datas += copy_metadata(_m)
     except Exception as _e:
