@@ -210,7 +210,7 @@ def _h_open_app(a, args):
         return {"ok": False, "action": a, "error": "security_blocked", "blocked": True, "content": msg, "response": msg}
     if not has_screen():
         msg = f"ELI is running without a screen here, so {name} cannot be opened."
-        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+        return {"ok": False, "action": a, "error": msg, "blocked": True, "content": msg, "response": msg}
     target, file = resolve_app(name), str(args.get("file") or "").strip()
     if file:
         file, given = file_meant(file, folders=True), file

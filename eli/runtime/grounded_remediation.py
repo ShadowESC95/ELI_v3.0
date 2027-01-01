@@ -1379,7 +1379,7 @@ def capture_executor_failure(action: str, args: dict | None, result) -> str | No
         return None
     if not isinstance(result, dict):
         return None
-    if result.get("ok", True):
+    if result.get("ok", True) or result.get("blocked"):   # refused here: nothing is missing
         return None
 
     args = args or {}
