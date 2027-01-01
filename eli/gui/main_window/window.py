@@ -225,6 +225,9 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception as _ce_init_err:
             log.debug(f"[GUI] CognitiveEngine init skipped (non-fatal): {_ce_init_err}")
 
+        from eli.bundles import core_server
+        core_server.keep_for_products()
+
     _REASONING_MODE_LABELS = {
         "⚡ Quick": "quick",
         "🧠 Normal": "chain_of_thought",
@@ -623,7 +626,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     "CPU_USAGE", "RAM_USAGE", "SYSTEM_STATS", "HARDWARE_PROFILE",
                     "KEYBOARD", "MOUSE_CONTROL", "SCREENSHOT",
                     "SET_CLIPBOARD", "GET_CLIPBOARD", "SHELL_EXEC", "RUN_CMD",
-                    "LIST_DIR", "CREATE_FOLDER", "READ_FILE", "CREATE_FILE",
+                    "LIST_DIR", "CREATE_FOLDER", "READ_FILE", "CREATE_FILE", "FIND_FILES",
                     "MOVE_FILE", "COPY_FILE", "DELETE_FILE", "PRINT_FILE",
                     "SET_TIMER", "SET_ALARM",
                     "POMODORO_START", "POMODORO_STOP", "POMODORO_STATUS",
@@ -646,7 +649,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     "WEB_SEARCH", "NEWS_FETCH",
                     "ANALYZE_PDF", "ANALYZE_CSV", "ANALYZE_PDF_FOLDER",
                     "SUMMARIZE_FILE", "WRITE_NOTE", "NEW_NOTE",
-                    "LIST_NOTES", "SEARCH_NOTES", "CONVERT_DOCUMENT",
+                    "LIST_NOTES", "SEARCH_NOTES", "CONVERT_DOCUMENT", "WRITE_EMAIL",
                     "EXECUTE_GOAL", "SEQUENCE",
                     "SELF_ANALYZE", "SELF_IMPROVE", "SELF_PATCH",
                     "SELF_TEST", "SELF_UPGRADE",
@@ -736,6 +739,9 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._eli_shutdown_started = True
 
         try:
+            from eli.bundles import core_server
+            for _kept in core_server._held:
+                _kept.should_exit = True
             _uv = getattr(self, "_srv_uv", None)
             if _uv is not None:
                 _uv.should_exit = True

@@ -708,7 +708,7 @@ class FeaturesMixin:
             except Exception: pass
             try:
                 ground["agent_improvements"] = [dict(r) for r in _acon.execute(
-                    "SELECT category, detail FROM improvements "
+                    "SELECT category, description FROM improvements "
                     "ORDER BY timestamp DESC LIMIT 8").fetchall()]
             except Exception: pass
             try:

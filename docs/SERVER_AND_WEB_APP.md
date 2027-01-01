@@ -26,6 +26,10 @@ phone); the launchers below run it without the desktop app.
   server listens on this computer's input (a Bluetooth headset once the system uses it) for the wake word,
   runs what it hears as your spoken turn and says the reply on this computer's output. When the desktop
   window runs ELI, its **🎤 Mic** button is that listener and the server leaves it alone.
+- **A hands-free conversation in the page:** press **💬 Conversation** once, then just talk. The page notices when you
+  stop, ELI answers aloud and the page listens again, until you say "stop the conversation" or press it again. The
+  screen is kept on, and a headset that drops out hands over to the microphone there is. The mic button sends one
+  message, and stops by itself too. The page is deaf while ELI speaks; the mic button cuts ELI off.
 - **Auto API docs** at `/docs` (OpenAPI/Swagger).
 - **Inference on the host** — the phone is just a thin client; your GPU/CPU does the work.
 
@@ -106,8 +110,8 @@ in a window so the phone URL + token are visible).
 | GET/POST | `/v1/research/*` | **token** | Shared, collaborative corpora: `corpora`, `ingest`, `note`, `documents`, `activity`, `remove`, `query` (grounded, cited, attributed) |
 | GET/POST/WS | `/v1/world/*` | **token** | The world protocol for a body such as ELI VR ([EMBODIMENT.md](EMBODIMENT.md)). The owner's message carries ELI's records; a member's carries the house, the models and their own thoughts, and the owner's pictures and books are not found for them. |
 | GET  | `/v1/voice/voices` | **token** | List local voices (Kokoro, styles, clones, natural) + the active one |
-| POST | `/v1/voice/heard` | **token** | The levels of what the page's mic is recording; answers `waiting`, `phrase` or `ended`, by the desktop listener's own rule, and the page stops recording at `ended` |
-| POST | `/v1/voice/stt` | **token** | Transcribe an audio clip (raw body) with the local whisper model |
+| POST | `/v1/voice/heard` | **token** | The levels of what the page's mic is recording; answers `waiting`, `phrase` or `ended`, by the desktop listener's own rule, and the page sends what was said at `ended` |
+| POST | `/v1/voice/stt` | **token** | Transcribe an audio clip (raw body) with the local whisper model; `?talking=1` also carries out what is meant for the conversation ("stop the conversation", "speak slower") and names it in `control` |
 | POST | `/v1/voice/tts` | **token** | Render text to WAV with the local voice (returned, not played on host) |
 | GET/POST | `/v1/settings` | **token** | ELI's settings, in groups (the Settings tab) |
 | GET | `/v1/model` · `/v1/models` · `/v1/models/installed` | **token** | The loaded model and the installed ones |

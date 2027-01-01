@@ -57,7 +57,8 @@ for arg in "$@"; do
         --no-model)    NO_MODEL=1 ;;
     esac
 done
-if [ "${ELI_INSTALL_CPU_ONLY:-}" = "1" ]; then
+case "$(printf %s "${ELI_INSTALL_CPU_ONLY:-}" | tr "[:upper:]" "[:lower:]")" in 1|true|yes|on) _CPU_ONLY=1 ;; *) _CPU_ONLY=0 ;; esac
+if [ "$_CPU_ONLY" = "1" ]; then
     CPU_ONLY=1
 fi
 [ -t 0 ] || ASSUME_YES=1   # not a TTY (piped install) → never block on prompts

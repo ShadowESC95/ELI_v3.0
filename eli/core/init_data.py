@@ -25,10 +25,11 @@ from __future__ import annotations
 from typing import List, Tuple
 
 
-def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
+def init_all_data(verbose: bool = False, *, templates: bool = True) -> List[Tuple[str, bool, str]]:
     """Create every store + table with no personal data. Returns per-store results
     as (name, ok, detail). Never raises — a store that can't init is reported, not
-    fatal, so the installer/boot continues."""
+    fatal, so the installer/boot continues. `templates` False builds every store from the code alone, which is
+    what the templates themselves are made from and compared with."""
     results: List[Tuple[str, bool, str]] = []
 
     try:
@@ -100,7 +101,8 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
                 copied += 1
             return f"seeded {copied} blank template DB(s) from {template_dir}"
         return "no template dir found — schema will be built live"
-    _step("db.templates", _seed_templates)
+    if templates:
+        _step("db.templates", _seed_templates)
 
     def _memory():
         from eli.memory import get_memory

@@ -2504,6 +2504,17 @@ def available_generation_tokens(prompt: str, system: Optional[str] = None) -> in
     return _ctx_max_tokens(llm, full)
 
 
+def text_tokens(text: str) -> int:
+    """How long this text is to the loaded model; -1 when none is."""
+    llm = load_model()
+    return -1 if llm is None else _estimate_prompt_tokens(llm, text)
+
+
+def prompt_tokens(prompt: str, system: Optional[str] = None) -> int:
+    """How long a question is to the loaded model, in the form it is given in."""
+    return text_tokens(_format_prompt(system or "", prompt))
+
+
 def current_context_limit() -> int:
     """Public: usable context ceiling for the loaded model = min(loaded n_ctx,
     n_ctx_train). Returns 0 when no model is loaded. Callers that pre-size prompts
@@ -2572,6 +2583,7 @@ class _CallTiming:
         self.released: Optional[float] = None
         self.first: Optional[float] = None
         self.pieces = 0
+        self.ended = ""
 
     def _counters(self) -> Optional[tuple]:
         """(prompt ms, generation ms, prompt tokens, generated tokens) so far, or None. Read only while
@@ -2606,13 +2618,14 @@ class _CallTiming:
             if self.first is None:
                 self.first = time.perf_counter()
             self.pieces += 1
+            self.ended = str(chunk["choices"][0].get("finish_reason") or "")
             yield chunk
 
     def finish(self, *, completion_tokens: int = 0) -> Dict[str, Any]:
         ended = time.perf_counter()
         after = self.after
         out: Dict[str, Any] = {"prompt_tokens": self.prompt_tokens, "stream": self.stream,
-                               "waited_s": round(self.waited, 2)}
+                               "waited_s": round(self.waited, 2), "ended": self.ended}
         counted = None
         if self.before is not None and after is not None and after[2] >= self.before[2] \
                 and after[3] >= self.before[3]:
@@ -2848,6 +2861,20 @@ number ::= ("-"? ([0-9] | [1-9] [0-9]*)) ("." [0-9]+)? ([eE] [-+]? [0-9]+)? ws
 ws ::= [ \n]?
 """
 )
+
+
+def grammar_of(form: Optional[Dict[str, Any]]):
+    """What holds an answer to the form asked for (`response_format`): any JSON object, one of a schema, or None for text."""
+    kind = str((form or {}).get("type") or "text")
+    if kind == "json_object":
+        return _json_grammar
+    if kind != "json_schema" or LlamaGrammar is None:
+        return None
+    asked = form.get("json_schema") or form.get("schema") or {}
+    schema = asked.get("schema") or asked
+    grammar = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
+    grammar.json_schema = schema
+    return grammar
 
 
 def _generate_json_legacy_1(
@@ -3357,6 +3384,12 @@ class _CleanTokenStream:
         tok = next(self._it)
         self._buf.append(_stream_chunk_text(tok))
         return tok
+
+    def close(self) -> None:
+        """Stop the reply here; the model is free again at once, not when this is thrown away."""
+        end = getattr(self._it, "close", None)
+        if end is not None:
+            end()
 
     def _drain(self) -> str:
         for tok in self._it:

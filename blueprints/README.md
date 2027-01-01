@@ -4,8 +4,8 @@ How ELI v3 is built, part by part. Each document below describes the code as it 
 as what is strong. What was written at one date and kept for the history (sessions, plans, audits, comparisons) is in
 [`records/`](records/README.md); its figures are those of its date.
 
-> `eli/` holds **215,061 lines across 674 Python files**. ELI has **246** capabilities: **215** can be asked for in
-> words, **245** are in the executor's supported list. For the packages and their sizes see
+> `eli/` holds **215,744 lines across 680 Python files**. ELI has **248** capabilities: **217** can be asked for in
+> words, **247** are in the executor's supported list. For the packages and their sizes see
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 
 ## Start here

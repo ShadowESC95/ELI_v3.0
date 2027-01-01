@@ -537,7 +537,8 @@ _WEB_UI = """<!doctype html>
   form#f #send:disabled { opacity:.45; cursor:not-allowed; }
   form#f button:disabled { opacity:.45; cursor:not-allowed; }
   #mic { padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--micc,var(--input)); color:var(--micfg,var(--fg)); font-size:18px; cursor:pointer; transition:var(--fast); }
-  #mic.rec { background:#b42a2a; border-color:#b42a2a; color:#fff; animation:pulse 1.1s infinite; }
+  #talk { padding:6px 12px; border:1px solid var(--line); border-radius:10px; background:var(--input); color:var(--fg); cursor:pointer; }
+  #mic.rec, #talk.rec { background:#b42a2a; border-color:#b42a2a; color:#fff; animation:pulse 1.1s infinite; }
   @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.55;} }
   .voicebar { display:flex; align-items:center; gap:12px; padding:0 12px 10px; font-size:13px; color:var(--mut); }
   .voicebar .spk { display:flex; align-items:center; gap:6px; cursor:pointer; }
@@ -910,7 +911,7 @@ _WEB_UI = """<!doctype html>
     </div>
     <div id="log"><div class="meta">Connected to your ELI server. Say hello.</div></div>
     <form id="f"><button type="button" id="mic" title="Tap to talk">&#127908;</button><input id="box" autocomplete="off" placeholder="Message ELI..."><button id="send">Send</button></form>
-    <div class="voicebar"><label class="spk"><input type="checkbox" id="spk"> Speak replies</label><span id="vstat"></span></div>
+    <div class="voicebar"><button type="button" id="talk" title="Talk hands-free: ELI hears when you stop, answers aloud and listens again">&#128172; Conversation</button><label class="spk"><input type="checkbox" id="spk"> Speak replies</label><span id="vstat"></span></div>
   </section>
   <section class="view" id="view-commands">
     <div id="commands">
@@ -1267,7 +1268,7 @@ _WEB_UI = """<!doctype html>
     if(!raw)raw=got?'(stopped)':'(no response)';
     p.innerHTML=mdRender(raw);pushMsg('eli',raw);log.scrollTop=log.scrollHeight;
     // Speak EVERY real reply when "Speak replies" is on — typed, regenerated, or voice.
-    if(got&&raw&&spk&&spk.checked)speakReply(raw);
+    if(got&&raw&&(talking||spk.checked))await speakReply(raw);
     return got?raw:'';
   }
   function regenerate(){
@@ -1317,44 +1318,59 @@ _WEB_UI = """<!doctype html>
   /* live: refresh the dashboard while it's open (no manual reload) */
   setInterval(function(){const v=$('#view-overview'); if(v&&v.classList.contains('active')&&!document.hidden&&!OV_EDIT&&!isOvEditingField())loadOverview();},6000);
 
-  /* voice — local STT (whisper) in, local TTS (kokoro) out; nothing leaves the box */
+  /* voice: heard and spoken by ELI's own models; nothing leaves the box */
   const mic=$('#mic'),spk=$('#spk'),vstat=$('#vstat');
   spk.checked=localStorage.getItem('eli_speak')==='1';
   spk.onchange=()=>localStorage.setItem('eli_speak',spk.checked?'1':'0');
   function vmsg(m){vstat.textContent=m||'';}
-  let mediaRec=null,vchunks=[],recording=false,vstream=null,hearing=null;
-  /* The levels of what the mic records go to ELI (/v1/voice/heard), which judges them as it judges its own
-     microphone and says when the phrase has ended: the recording stops then, as a tap did. */
-  function hear(stream){
+  /* One ear for the mic button (one message) and for a conversation (it listens again after each reply, with no
+     tap). The levels of what it takes in go to ELI (/v1/voice/heard), which judges them as it judges its own
+     microphone and says when the phrase has ended. It is deaf while ELI answers or speaks. */
+  const talkb=$('#talk');
+  let ear=null,talking=false,voice=null,awake=null;
+  function phrase(){return {id:Date.now().toString(36)+Math.random().toString(36).slice(2),pcm:[],levels:[],sent:0,busy:false};}
+  function earShow(){mic.classList.toggle('rec',!!ear&&!talking);talkb.classList.toggle('rec',talking);}
+  async function earOpen(){
     const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)return;
-    const ctx=new AC(),node=ctx.createScriptProcessor(0,1,1),mute=ctx.createGain();
-    const h={ctx:ctx,id:Date.now().toString(36)+Math.random().toString(36).slice(2),levels:[],busy:false};
-    node.onaudioprocess=e=>{
-      const x=e.inputBuffer.getChannelData(0);let sum=0;
+    if(!navigator.mediaDevices||!AC){
+      vmsg(window.isSecureContext?'Mic not available in this browser.'
+        : 'Mic needs a secure page — open ELI on http://127.0.0.1:8081 (this computer), or use HTTPS. Browsers block the mic on plain http://LAN-IP.');return false;}
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:false}});}
+    catch(e){vmsg('Mic blocked: '+e.name);return false;}
+    const ctx=new AC(),node=ctx.createScriptProcessor(2048,1,1),mute=ctx.createGain();
+    const e=ear={ctx:ctx,stream:stream,rate:ctx.sampleRate,now:phrase(),deaf:false};
+    node.onaudioprocess=ev=>{
+      if(ear!==e)return;
+      const h=e.now;
+      if(e.deaf||abortCtl||voice){if(h.pcm.length)e.now=phrase();return;}
+      const x=ev.inputBuffer.getChannelData(0);let sum=0;
       for(let i=0;i<x.length;i++)sum+=x[i]*x[i];
-      h.levels.push(Math.sqrt(sum/x.length)*32768);   // in 16-bit units, as ELI measures its own
-      if(h.busy||hearing!==h)return;
+      h.pcm.push(new Float32Array(x));h.levels.push(Math.sqrt(sum/x.length)*32768);   // in 16-bit units, as ELI measures its own
+      if(h.busy)return;
       h.busy=true;const levels=h.levels;h.levels=[];
-      fetch('/v1/voice/heard',{method:'POST',headers:H(),body:JSON.stringify({id:h.id,seconds:x.length/ctx.sampleRate,samples:x.length,levels:levels})})
+      fetch('/v1/voice/heard',{method:'POST',headers:H(),body:JSON.stringify({id:h.id,seconds:x.length/e.rate,samples:x.length,levels:levels})})
         .then(r=>r.json()).then(j=>{h.busy=false;
-          if(!j||!j.ok){if(hearing===h)hearStop();return;}   // an ELI that cannot judge: the tap ends it
-          if(j.state==='ended'&&hearing===h&&recording){try{mediaRec.stop();}catch(_e){}}})
+          if(ear!==e||e.now!==h)return;
+          if(!j||!j.ok){h.busy=true;vmsg('ELI cannot tell when you stop: tap the mic to send');return;}
+          if(j.state==='ended')utter();
+          else if(j.state==='waiting')h.pcm.splice(0,h.pcm.length-h.levels.length-levels.length);})
         .catch(()=>{h.busy=false;});
     };
     mute.gain.value=0;   // the node runs only when connected through; nothing is played
     ctx.createMediaStreamSource(stream).connect(node);node.connect(mute);mute.connect(ctx.destination);
-    hearing=h;
+    // a headset switched off or out of reach: a conversation goes on with the microphone there is
+    stream.getAudioTracks()[0].onended=()=>{if(ear!==e)return;earClose();if(talking)earOpen().then(ok=>{if(ok)listening();else talkStop();});};
+    earShow();
+    return true;
   }
-  function hearStop(){if(hearing){try{hearing.ctx.close();}catch(_e){}hearing=null;}}
-  // The clip as a 16 kHz mono WAV, decoded by the browser that recorded it: ELI carries no FFmpeg
-  // (PyAV's holds x264, under the GPL), and a WAV it reads itself. Null where the browser cannot.
-  async function wavOf(blob){
-    const AC=window.AudioContext||window.webkitAudioContext,OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-    if(!AC||!OAC||!blob.arrayBuffer)return null;
-    const ac=new AC();let buf;
-    try{buf=await ac.decodeAudioData(await blob.arrayBuffer());}finally{try{ac.close();}catch(_e){}}
-    const rate=16000,off=new OAC(1,Math.max(1,Math.ceil(buf.duration*rate)),rate);
+  function earClose(){const e=ear;ear=null;earShow();if(e){e.stream.getTracks().forEach(t=>t.stop());try{e.ctx.close();}catch(_e){}}}
+  function listening(){vmsg(talking?'Listening… just talk; say “stop the conversation” to end it':'Listening… it stops when you do, or tap the mic');}
+  // A 16 kHz mono WAV, made by the browser: ELI carries no FFmpeg (PyAV's holds x264, under the GPL), and a WAV it reads itself.
+  async function wavOf(chunks,from){
+    const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext,rate=16000,len=chunks.reduce((n,c)=>n+c.length,0);
+    const off=new OAC(1,Math.max(1,Math.ceil(len/from*rate)),rate),buf=off.createBuffer(1,len,from),all=buf.getChannelData(0);
+    let at=0;chunks.forEach(c=>{all.set(c,at);at+=c.length;});
     const src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
     const pcm=(await off.startRendering()).getChannelData(0),n=pcm.length;
     const out=new DataView(new ArrayBuffer(44+n*2));
@@ -1365,58 +1381,59 @@ _WEB_UI = """<!doctype html>
     for(let i=0;i<n;i++){const v=Math.max(-1,Math.min(1,pcm[i]));out.setInt16(44+i*2,v<0?v*32768:v*32767,true);}
     return new Blob([out],{type:'audio/wav'});
   }
-  async function toggleMic(){
-    if(recording){try{mediaRec.stop();}catch(_e){}return;}
-    if(!navigator.mediaDevices||!window.MediaRecorder){
-      vmsg(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1'
-        ? 'Mic not available in this browser.'
-        : 'Mic needs a secure page — open ELI on http://127.0.0.1:8081 (this computer), or use HTTPS. Browsers block the mic on plain http://LAN-IP.');return;}
-    try{vstream=await navigator.mediaDevices.getUserMedia({audio:true});}
-    catch(e){vmsg('Mic blocked: '+e.name);return;}
-    let mt='';['audio/webm','audio/mp4','audio/ogg'].forEach(t=>{if(!mt&&window.MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))mt=t;});
-    vchunks=[];
-    mediaRec=mt?new MediaRecorder(vstream,{mimeType:mt}):new MediaRecorder(vstream);
-    mediaRec.ondataavailable=e=>{if(e.data&&e.data.size)vchunks.push(e.data);};
-    mediaRec.onstop=async()=>{
-      recording=false;mic.classList.remove('rec');hearStop();
-      if(vstream){vstream.getTracks().forEach(t=>t.stop());vstream=null;}
-      const type=(mediaRec.mimeType||mt||'audio/webm').split(';')[0];
-      const ext=type.indexOf('mp4')>=0?'mp4':type.indexOf('ogg')>=0?'ogg':'webm';
-      let blob=new Blob(vchunks,{type:type}),sent=type,sentExt=ext;
-      if(!blob.size){vmsg('No audio captured');return;}
+  // What was said goes to ELI as a message; in a conversation the ear opens again once the reply has been heard.
+  async function utter(){
+    const e=ear,h=e.now;e.deaf=true;e.now=phrase();
+    if(!talking)earClose();
+    let note='';
+    try{
+      if(!h.pcm.length){note='No audio captured';return;}
       vmsg('Transcribing…');
-      try{const wav=await wavOf(blob);if(wav){blob=wav;sent='audio/wav';sentExt='wav';}}catch(_e){}
-      const h={'Content-Type':sent};if(token)h['Authorization']='Bearer '+token;
-      try{
-        const r=await fetch('/v1/voice/stt?ext='+sentExt,{method:'POST',headers:h,body:blob});
-        const j=await r.json();
-        if(!j.ok){vmsg('STT error: '+(j.error||'failed'));return;}
-        const text=(j.text||'').trim();
-        if(!text){vmsg('Didn\\'t catch that — try again');return;}
-        vmsg('');box.value='';
-        await streamChat(text);   // streamChat speaks the reply itself when Speak-replies is on
-      }catch(e){vmsg('Voice error: '+e);}
-    };
-    recording=true;mic.classList.add('rec');vmsg('Listening… it stops when you do, or tap the mic');mediaRec.start();
-    hear(vstream);
+      const head={'Content-Type':'audio/wav'};if(token)head['Authorization']='Bearer '+token;
+      const j=await (await fetch('/v1/voice/stt?ext=wav'+(talking?'&talking=1':''),{method:'POST',headers:head,body:await wavOf(h.pcm,e.rate)})).json();
+      const text=(j.text||'').trim();
+      if(!j.ok)note='STT error: '+(j.error||'failed');
+      else if(j.control==='stop')talkStop();
+      else if(j.control==='start')await talkStart();
+      else if(j.control)note=j.voice?'Voice: '+j.voice:'';
+      else if(!text)note='Didn\\'t catch that — try again';
+      else{vmsg('');await streamChat(text);}
+    }catch(err){note='Voice error: '+err;}
+    finally{e.deaf=false;if(note)vmsg(note);else if(talking&&ear&&!vstat.textContent)listening();}
   }
-  let _ttsAudio=null;
+  async function talkStart(){
+    if(!ear&&!await earOpen())return;
+    talking=true;earShow();listening();stayAwake();
+  }
+  function talkStop(){talking=false;earClose();hush();if(awake){awake.release().catch(()=>{});awake=null;}vmsg('');}
+  // A phone that locks its screen takes the microphone from the page.
+  async function stayAwake(){try{if(talking&&navigator.wakeLock&&!document.hidden)awake=await navigator.wakeLock.request('screen');}catch(_e){}}
+  document.addEventListener('visibilitychange',stayAwake);
+  talkb.onclick=()=>{if(talking)talkStop();else talkStart();};
+  mic.onclick=async()=>{
+    if(voice){hush();return;}
+    if(ear){if(!ear.deaf)utter();return;}
+    if(await earOpen())listening();
+  };
+  function hush(){if(voice){const v=voice;v.pause();v.onended();}}
   async function speakReply(text){
     // Strip markdown/code so the voice reads prose, not asterisks and backticks.
     const clean=(''+text).replace(/```[\\s\\S]*?```/g,' ').replace(/`([^`]+)`/g,'$1')
       .replace(/[*_#>~]/g,'').replace(/\\[(.*?)\\]\\(.*?\\)/g,'$1').replace(/\\s+/g,' ').trim();
     if(!clean){return;}
+    hush();
     try{
-      if(_ttsAudio){try{_ttsAudio.pause();}catch(_e){}}
       vmsg('Speaking…');
       const r=await fetch('/v1/voice/tts',{method:'POST',headers:H(),body:JSON.stringify({text:clean})});
       if(!r.ok){vmsg('TTS error ('+r.status+')');return;}
-      _ttsAudio=new Audio(URL.createObjectURL(await r.blob()));
-      _ttsAudio.onended=()=>vmsg('');
-      _ttsAudio.play().then(()=>vmsg('')).catch(()=>vmsg('Tap anywhere, then try again (browser blocked autoplay)'));
+      const a=new Audio(URL.createObjectURL(await r.blob()));
+      await new Promise(done=>{   // until it has been heard, or stopped
+        a.onended=a.onerror=()=>{if(voice===a)voice=null;URL.revokeObjectURL(a.src);vmsg('');done();};
+        voice=a;
+        a.play().catch(()=>{a.onended();vmsg('Tap anywhere, then try again (browser blocked autoplay)');});
+      });
     }catch(e){vmsg('TTS error: '+e);}
   }
-  mic.onclick=toggleMic;
 
   /* commands — category sub-tabs + search */
   let CAT=[], _cmdCat='';
@@ -3359,7 +3376,7 @@ _WEB_UI = """<!doctype html>
         const send=$('#send'), box=$('#box'), mic=$('#mic');
         if(send){send.disabled=true;send.textContent='read-only';}
         if(box){box.disabled=true;box.placeholder='Read-only (viewer) — browse dashboards; you can\\'t send actions.';}
-        if(mic){mic.disabled=true;}
+        if(mic){mic.disabled=true;$('#talk').disabled=true;}
         const adminBtn=document.querySelector('nav.tabs button[data-tab="admin"]'); if(adminBtn) adminBtn.style.display='none';
       }
     }).catch(()=>{});
@@ -3565,6 +3582,12 @@ class CompletionRequest(BaseModel):
     model: Optional[str] = "eli-local"
     messages: list[CompletionMessage] = []
     stream: bool = False
+    max_tokens: Optional[int] = None
+    max_completion_tokens: Optional[int] = None
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    stop: Any = None
+    response_format: Optional[dict] = None
 
 class ResearchIngest(BaseModel):
     corpus: str
@@ -4105,28 +4128,6 @@ def _close_iterator(it) -> None:
         close()
 
 
-def _model_reply(prompt: str, system: str = ""):
-    """The local model's answer to one prompt, piece by piece, outside any conversation.
-
-    For callers whose text is not the owner speaking to ELI: a research question wrapped in its
-    passages, or a third-party client's own system prompt and transcript. Run as a turn, that text
-    was stored as something the owner said, mined for their name and their facts, fed to working
-    memory, routed to actions, and it settled the last reply's figures. Here it only reaches the
-    model: ELI's own persona is the system prompt unless the caller brought one."""
-    from eli.cognition import gguf_inference
-    if not system:
-        from eli.cognition.persona import get_persona
-        system = get_persona()
-    pieces = gguf_inference.generate(prompt, system=system, stream=True)
-    try:
-        for chunk in pieces:
-            text = chunk.get("response") if isinstance(chunk, dict) else chunk
-            if text:
-                yield str(text)
-    finally:
-        _close_iterator(pieces)
-
-
 @app.post("/v1/chat", response_model=ChatResponse, tags=["Chat"])
 def chat(request: ChatRequest, principal: Principal = Depends(require_member)):
     """Send a message to ELI and get a response."""
@@ -4201,28 +4202,12 @@ def chat_stream(request: ChatRequest, principal: Principal = Depends(require_mem
     return StreamingResponse(_stream_on_its_own_thread(_gen, "chat"), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-def _messages_to_prompt(messages):
-    """A standard `messages` array as (system, prompt): the client's own system message(s), and
-    its conversation (single-turn → the raw user text; multi-turn → a transcript)."""
-    msgs = [m for m in messages if (m.content or "").strip()]
-    if not msgs:
-        return "", ""
-    system = "\n".join(m.content for m in msgs if (m.role or "").lower() == "system").strip()
-    convo = [m for m in msgs if (m.role or "").lower() != "system"]
-    if len(convo) == 1:
-        body = convo[0].content
-    else:
-        body = "\n".join(
-            (("Assistant: " if (m.role or "").lower() == "assistant" else "User: ") + m.content)
-            for m in convo)
-    return system, body
-
 @app.get("/v1/models", tags=["Chat"], dependencies=[Depends(_require_token)])
 def list_models():
     """Advertise ELI's local model in the standard list shape (clients query this
-    before chatting). It's one entry: your local model, owned by 'eli'."""
-    return {"object": "list",
-            "data": [{"id": "eli-local", "object": "model", "created": 0, "owned_by": "eli"}]}
+    before chatting). It's one entry: your local model, owned by 'eli', with its context."""
+    from eli.runtime.completions import models
+    return {"object": "list", "data": models()}
 
 @app.post("/v1/chat/completions", tags=["Chat"])
 def chat_completions(request: CompletionRequest, principal: Principal = Depends(require_member)):
@@ -4231,11 +4216,16 @@ def chat_completions(request: CompletionRequest, principal: Principal = Depends(
     objects (and the `[DONE]` sentinel) so standard clients work drop-in.
     Stateless by contract (the client sends the whole conversation), so it is a model call, not
     a turn of the owner's conversation: nothing the client sends is stored, remembered, routed to
-    an action or used to settle what ELI said elsewhere (_model_reply).
+    an action or used to settle what ELI said elsewhere (eli/runtime/completions.py).
     Acting level (member+): read-only viewers are 403'd."""
-    system, prompt = _messages_to_prompt(request.messages)
-    if not prompt.strip():
-        raise HTTPException(status_code=400, detail="no message content")
+    from eli.runtime.completions import Answer
+    try:
+        answer = Answer(request.messages, max_tokens=request.max_completion_tokens or request.max_tokens, temperature=request.temperature,
+                        top_p=request.top_p, stop=request.stop, form=request.response_format)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     model = request.model or "eli-local"
     created = int(time.time())
     cid = "chatcmpl-" + secrets.token_hex(12)
@@ -4251,10 +4241,10 @@ def chat_completions(request: CompletionRequest, principal: Principal = Depends(
             pieces = None
             try:
                 yield _chunk({"role": "assistant"})
-                pieces = _model_reply(prompt, system)
+                pieces = answer.pieces()
                 for t in pieces:
                     yield _chunk({"content": t})
-                yield _chunk({}, finish="stop")
+                yield _chunk({}, finish=answer.finish_reason)
                 yield "data: [DONE]\n\n"
             except Exception as e:
                 yield "data: " + json.dumps({"error": {"message": str(e)}}) + "\n\n"
@@ -4267,15 +4257,15 @@ def chat_completions(request: CompletionRequest, principal: Principal = Depends(
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     try:
-        text = "".join(_model_reply(prompt, system)).strip()
+        text = "".join(answer.pieces()).strip()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     _audit("api_completions", user_id=_turn_label(who), action="COMPLETION", session_id=cid)
     return {
         "id": cid, "object": "chat.completion", "created": created, "model": model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": text},
-                     "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                     "finish_reason": answer.finish_reason}],
+        "usage": answer.usage,
     }
 
 class SharedRecord(BaseModel):
@@ -5358,15 +5348,22 @@ def research_query(req: ResearchQuery, principal: Principal = Depends(require_me
     hits = res.get("hits", [])
     if not hits:
         return {"ok": True, "answer": "No relevant passages found in this corpus.", "sources": []}
-    ctx = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
-    prompt = ("Answer the QUESTION using ONLY the SOURCES below. After each claim, cite the "
-              "source name in square brackets, e.g. [paper.pdf]. If the sources do not contain "
-              "the answer, say so plainly — do not invent.\n\nSOURCES:\n" + ctx +
-              "\n\nQUESTION: " + req.question)
-    try:
-        answer = "".join(_model_reply(prompt)).strip()
-    except Exception as e:
-        answer = f"(retrieval succeeded; local-model synthesis unavailable: {e})"
+    from eli.runtime.completions import Answer, DoesNotFit
+    while True:   # the best passages that fit beside the question
+        prompt = ("Answer the QUESTION using ONLY the SOURCES below. After each claim, cite the "
+                  "source name in square brackets, e.g. [paper.pdf]. If the sources do not contain "
+                  "the answer, say so plainly — do not invent.\n\nSOURCES:\n"
+                  + "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits) + "\n\nQUESTION: " + req.question)
+        try:
+            answer = "".join(Answer([CompletionMessage(content=prompt)]).pieces()).strip()
+        except DoesNotFit as e:
+            if len(hits) > 1:
+                hits = hits[:-1]
+                continue
+            answer = f"(retrieval succeeded; the passage found is longer than the local model can read: {e})"
+        except Exception as e:
+            answer = f"(retrieval succeeded; local-model synthesis unavailable: {e})"
+        break
     sources = [{"source": h["source"], "score": h["score"], "excerpt": (h["text"] or "")[:240]}
                for h in hits]
     return {"ok": True, "answer": answer, "sources": sources}
@@ -5481,13 +5478,27 @@ async def voice_heard(request: Request, principal: Principal = Depends(require_m
     return {"ok": True, "state": state}
 
 
+def _conversation_control(text: str, talking: bool, principal: Principal) -> dict:
+    from eli.perception.conversation import apply_control, read_control
+    control = read_control(text, active=talking)
+    if control is None or control.kind == "resume":
+        return {}
+    if control.kind in ("start", "stop", "pause", "hush"):
+        return {"control": control.kind}
+    if _rank(principal.role) < _ROLE_RANK["admin"]:   # ELI's voice is set for everyone who hears it
+        return {}
+    return {"control": control.kind, "voice": apply_control(control)["what"]}
+
+
 @app.post("/v1/voice/stt", tags=["Voice"])
-async def voice_stt(request: Request, ext: str = "webm", principal: Principal = Depends(require_member)):
+async def voice_stt(request: Request, ext: str = "webm", talking: bool = False, principal: Principal = Depends(require_member)):
     """Transcribe a raw audio clip (POST body) with ELI's local whisper model.
     Body is the audio bytes; `?ext=` (or the Content-Type subtype) names the
     container. The web page sends a WAV its browser decoded; ELI reads WAV, FLAC,
     Ogg and MP3 itself and anything else through the system's ffmpeg
-    (eli/perception/audio_samples.read_mono). Raw-body keeps us free of python-multipart."""
+    (eli/perception/audio_samples.read_mono). Raw-body keeps us free of python-multipart.
+    `talking`: said in a conversation. What is meant for the conversation itself ("stop the conversation", "speak
+    slower": conversation.read_control, as the window's) is carried out and named in "control"."""
     import tempfile
     data = await request.body()
     if not data:
@@ -5505,7 +5516,7 @@ async def voice_stt(request: Request, ext: str = "webm", principal: Principal = 
         text = (await run_in_threadpool(transcribe_file, tmp_path) or "").strip()
         with _LAST_HEARD_LOCK:
             _LAST_HEARD[principal.user_id] = text
-        return {"ok": True, "text": text}
+        return {"ok": True, "text": text, **_conversation_control(text, talking, principal)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
     finally:

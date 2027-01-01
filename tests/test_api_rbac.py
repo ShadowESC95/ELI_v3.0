@@ -36,7 +36,9 @@ _DRIVER = textwrap.dedent(
     from eli.runtime import evidence_ledger as L
     L._default_db_path = lambda: Path(art) / "audit.sqlite3"
     S.get_engine = lambda: type("E", (), {"process": lambda s, *a, **k: {"response": "hi"}})()
-    S._model_reply = lambda prompt, system="": iter(["hi"])   # completions call the model, never load one here
+    from eli.cognition import gguf_inference as G
+    from eli.core.gguf_file import tiny_llama
+    G._llm = G.Llama(str(tiny_llama(Path(art) / "m.gguf", context=512)), n_ctx=512, n_gpu_layers=0, verbose=False)
     c = TestClient(S.app, base_url="http://127.0.0.1")
     H = lambda t: {"Authorization": "Bearer " + t} if t else {}
 
@@ -76,8 +78,8 @@ _DRIVER = textwrap.dedent(
         assert c.post(path, headers=H(tb), json=body).status_code == 403, path
     # a member CAN use the streaming + completions endpoints
     assert c.post("/v1/chat/stream", headers=H(tb), json={"message": "hi"}).status_code == 200
-    assert c.post("/v1/chat/completions", headers=H(tb),
-                  json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 200
+    assert c.post("/v1/chat/completions", headers=H(tb), json={"max_tokens": 2, "messages": [
+                  {"role": "system", "content": "Be brief."}, {"role": "user", "content": "hi"}]}).status_code == 200
 
     # authenticated attribution: bob claims to be alice -> recorded as bob
     c.post("/v1/chat", headers=H(tb), json={"message": "hi", "user_id": "alice"})

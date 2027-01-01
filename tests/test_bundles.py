@@ -276,6 +276,38 @@ def test_the_server_already_running_is_used_and_left_alone(monkeypatch):
         assert port == 18999
 
 
+def test_while_eli_is_open_an_installed_product_finds_it_and_the_users_own_server_takes_over(isolated, monkeypatch):
+    """A product opened from its own icon found ELI only when its web server had been switched on by hand."""
+    import time
+
+    from eli.runtime import server_util
+
+    monkeypatch.delenv("ELI_API_PORT", raising=False)
+    monkeypatch.setattr(server_util, "effective_api_port", lambda: server_util.free_port_after(18999))
+
+    def until(what, seconds=60):
+        end = time.monotonic() + seconds
+        while not what() and time.monotonic() < end:
+            time.sleep(0.05)
+        return what()
+
+    core_server.keep_for_products()
+    assert not until(lambda: core_server._held, 1), "nothing installed asks for it, so nothing is served"
+    program = isolated / "eli-rooms"
+    program.write_text("")
+    (isolated / "registry").mkdir()
+    (isolated / "registry" / "rooms.json").write_text(
+        json.dumps({"id": "rooms", "command": [str(program)], "needs": ["server"]}))
+    core_server.keep_for_products()
+    try:
+        assert until(lambda: core_server._held)
+        config = core_server._held[0].config
+        assert config.host == "127.0.0.1" and core_server.running(config.port)
+    finally:
+        core_server.give_way()
+    assert not core_server._held and not server_util.port_in_use(config.port)
+
+
 def test_a_server_started_for_a_bundle_is_stopped_when_it_closes(monkeypatch):
     from eli.runtime import server_util
 

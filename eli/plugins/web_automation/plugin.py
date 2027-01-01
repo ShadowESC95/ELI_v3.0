@@ -6,6 +6,9 @@ from typing import Any, Dict, Optional
 
 from eli.plugins.base import Plugin
 from eli.core import config
+from eli.utils.log import get_logger
+
+log = get_logger(__name__)
 
 _playwright = None
 _browser = None
@@ -23,6 +26,18 @@ def _load_sync_playwright():
         return None
 
 
+def _launched(playwright, headless: bool):
+    """Playwright's own browser where it was fetched (nothing ELI installs fetches it), else a browser of the same family the user has."""
+    from eli.utils.programs import find_program
+    here = [{"executable_path": at} for name in ("chromium", "chromium-browser", "brave-browser", "brave", "vivaldi", "opera") if (at := find_program(name))]
+    for way in ({}, {"channel": "chrome"}, {"channel": "msedge"}, *here):
+        try:
+            return playwright.chromium.launch(headless=headless, **way)
+        except Exception as why:   # noqa: BLE001 - Playwright's own error type is only there when it is
+            log.debug("web automation: no browser by %s: %s", way or "Playwright's own", str(why).split("\n")[0])
+    raise RuntimeError("Web automation needs Chrome, Chromium, Edge, Brave, Vivaldi or Opera on this computer, and none of them started.")
+
+
 def ensure_browser(headless: bool = True):
     global _playwright, _browser, _page
     if _page is not None and _browser is not None:
@@ -30,8 +45,8 @@ def ensure_browser(headless: bool = True):
     sync_playwright = _load_sync_playwright()
     if sync_playwright is None:
         raise RuntimeError(_import_error or 'Playwright unavailable')
-    _playwright = sync_playwright().start()
-    _browser = _playwright.chromium.launch(headless=headless)
+    _playwright = _playwright or sync_playwright().start()
+    _browser = _launched(_playwright, headless)
     _page = _browser.new_page()
     _page.set_default_timeout(10000)
     return _page

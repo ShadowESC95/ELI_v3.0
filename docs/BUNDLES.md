@@ -70,9 +70,11 @@ is answering:
 - If the port is held by another program, or the server cannot start, the bundle still opens and
   says ELI is not there.
 
+While ELI's window is open and such a bundle is installed, that server answers all along
+(`core_server.keep_for_products`), so a bundle opened from its own icon finds this ELI and the model it has loaded.
+
 From the Bundles menu such a bundle is started through `eli --bundle <id>` in a process of its own,
-so the same happens there. Switch ELI's server on in its window first to have the bundle use the
-model that window has already loaded. The code is `eli/bundles/core_server.py`.
+so the same happens there. The code is `eli/bundles/core_server.py`.
 
 ## The bundles
 

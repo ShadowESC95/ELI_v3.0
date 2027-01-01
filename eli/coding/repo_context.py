@@ -33,11 +33,9 @@ def _named_files(task: str) -> List[Path]:
 
 
 def _symbol_terms(task: str) -> List[str]:
-    terms = []
-    for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", task or ""):
-        if t.lower() not in _STOP and t not in terms:
-            terms.append(t)
-    return terms[:8]
+    """What the task may name in the code, the words written as code is first: "parse_window" before "please"."""
+    said = [t for t in dict.fromkeys(re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", task or "")) if t.lower() not in _STOP]
+    return sorted(said, key=lambda t: not ("_" in t or re.search(r"[a-z][A-Z]", t) or f"{t}(" in task))[:8]
 
 
 def gather_repo_context(task: str, *, max_chars: int = 4000, def_lines: int = 30) -> str:

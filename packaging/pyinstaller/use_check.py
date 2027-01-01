@@ -15,7 +15,9 @@ code and in the order a session mixes them:
   5. the memory index takes a few passages and finds the one a question is about;
   6. PyTorch is imported after all of that and runs one operation (an Intel Mac's app has none: PyTorch
      makes no build for one);
-  7. the embedder and speech input run once more.
+  7. the picture engine draws one step of a picture with a model made here, a few numbers wide (no build without
+     PyTorch does);
+  8. the embedder and speech input run once more.
 
 An exception, a step that hears or finds nothing it should, or a native crash ends the process with a
 status other than 0. Each line is also written to REPORT as it happens: a windowed ELI.exe has no
@@ -224,6 +226,30 @@ def torch_op() -> None:
     say(f"PyTorch {torch.__version__}, {torch.get_num_threads()} threads")
 
 
+def picture() -> None:
+    """Every part ELI's picture engine asks of its packages, on a model with no meaning: no weights are downloaded."""
+    from importlib.util import find_spec
+    if find_spec("torch") is None:
+        return
+    import torch
+    from diffusers import AutoencoderKL, DDIMScheduler, StableDiffusionPipeline, UNet2DConditionModel
+    from transformers import CLIPTextConfig, CLIPTextModel
+    wide, side = 32, 8
+    words = CLIPTextModel(CLIPTextConfig(hidden_size=wide, intermediate_size=wide, num_attention_heads=2, num_hidden_layers=1,
+                                         vocab_size=side, max_position_embeddings=side)).eval()
+    unet = UNet2DConditionModel(sample_size=side, block_out_channels=(wide, wide), layers_per_block=1, norm_num_groups=side,
+                                cross_attention_dim=wide, attention_head_dim=2, down_block_types=("DownBlock2D", "CrossAttnDownBlock2D"),
+                                up_block_types=("CrossAttnUpBlock2D", "UpBlock2D"))
+    pipe = StableDiffusionPipeline(vae=AutoencoderKL(block_out_channels=(wide,), norm_num_groups=side), text_encoder=words, tokenizer=None,
+                                   unet=unet, scheduler=DDIMScheduler(clip_sample=False), safety_checker=None, feature_extractor=None,
+                                   requires_safety_checker=False)
+    with torch.no_grad():
+        said = words(torch.arange(side)[None]).last_hidden_state
+    drawn = pipe(prompt_embeds=said, guidance_scale=1.0, num_inference_steps=1).images
+    if len(drawn) != 1 or drawn[0].size != (side, side):
+        raise RuntimeError(f"the picture engine gave {drawn}")
+
+
 def main(whisper_model: str, report: str) -> None:
     global _report
     _report = report
@@ -241,6 +267,7 @@ def main(whisper_model: str, report: str) -> None:
     timed("wake-word features", wake_features, speech)
     timed("memory index", search, store)
     timed("PyTorch", torch_op)
+    timed("picture", picture)
     timed("embed again", embed, store)
     timed("speech input again", listen, speech)
     say("OpenMP runtimes loaded: " + (", ".join(loaded_libraries(OPENMP)) or "none"))

@@ -343,7 +343,6 @@ def test_a_data_home_left_empty_or_relative_is_not_the_folder_eli_starts_in(tmp_
     """An XDG_DATA_HOME set to nothing is no folder by the XDG rules, but it was read as Path(""), the
     current folder: a new user's whole ELI_v3 root (databases, settings, models) went into whatever
     folder ELI was started from, the packaged app's runtime hook and the launcher pointer with it."""
-    import importlib.util
     import sys
     import eli.core.paths as P
     import eli.runtime.desktop_launchers as dl
@@ -355,10 +354,7 @@ def test_a_data_home_left_empty_or_relative_is_not_the_folder_eli_starts_in(tmp_
     monkeypatch.setenv(variable, value)
     monkeypatch.setattr(dl, "product_line", lambda: "v3")
     own = (home.joinpath(*default) / "ELI_v3").resolve()
-    hook_file = Path(P.__file__).resolve().parents[2] / "packaging" / "pyinstaller" / "rthook_eli_frozen_paths.py"
-    spec = importlib.util.spec_from_file_location("_rthook_under_test", hook_file)
-    hook = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hook)
+    hook = _frozen_hook()
     assert P.user_root() == own
     assert hook._user_root().resolve() == own
     assert dl.stable_user_root() == own
@@ -378,3 +374,39 @@ def test_temp_names_are_each_users_own(monkeypatch):
     second = (P.temp_path("tts_speaking.lock"), P.pipe_path("youtube_mpv"))
     assert first[0] != second[0] and first[1] != second[1]
     assert first[0].parent == second[0].parent and first[0].name.startswith("ELI_v3-")
+
+
+def _frozen_hook():
+    import importlib.util
+    import eli.core.paths as P
+    hook_file = Path(P.__file__).resolve().parents[2] / "packaging" / "pyinstaller" / "rthook_eli_frozen_paths.py"
+    spec = importlib.util.spec_from_file_location("_rthook_under_test", hook_file)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    return hook
+
+
+def test_an_update_refreshes_the_settings_files_and_keeps_what_was_changed(tmp_path):
+    """Settings files were copied on the first start only, so a later release's never reached anyone."""
+    hook = _frozen_hook()
+
+    def write(folder, **files):
+        for name, text in files.items():
+            at = tmp_path / folder / name.replace("__", "/").replace("_json", ".json")
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_text(text, encoding="utf-8")
+
+    def read(name):
+        return (tmp_path / "user" / name).read_text(encoding="utf-8")
+
+    def release(name):
+        hook._refresh_settings(tmp_path / name, tmp_path / "user")
+
+    write("one", plain_json="1", changed_json="1", dropped_json="1", dropped_changed_json="1", templates__t_json="1")
+    release("one")
+    write("user", changed_json="mine", dropped_changed_json="mine", templates__t_json="old", settings_json="mine")
+    write("two", plain_json="2", changed_json="2", templates__t_json="2", new_json="2")
+    release("two")
+    assert [read(n) for n in ("plain.json", "templates/t.json", "new.json")] == ["2", "2", "2"]
+    assert [read(n) for n in ("changed.json", "dropped_changed.json", "settings.json")] == ["mine"] * 3
+    assert not (tmp_path / "user" / "dropped.json").exists()

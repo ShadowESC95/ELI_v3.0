@@ -1,6 +1,6 @@
 # ELI GUI
 
-`eli/gui/` — 25.3k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
+`eli/gui/` — 25.4k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
@@ -47,9 +47,9 @@ flowchart TD
 | File | LOC | Role |
 |---|---:|---|
 | `app.py` | 325 | launcher, load plan for the chosen model, entry `main()` |
-| `main_window/window.py` | 846 | `EliMainWindow` and `main()`, composed from the mixins below |
+| `main_window/window.py` | 852 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 2178 | settings pages and model loading |
-| `main_window/_mixins/chrome_io.py` | 1809 | window chrome, input/output plumbing |
+| `main_window/_mixins/chrome_io.py` | 1813 | window chrome, input/output plumbing |
 | `main_window/_mixins/tabs.py` | 1062 | builds the main tabs |
 | `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
 | `main_window/_mixins/features.py` | 737 | feature toggles and panels |

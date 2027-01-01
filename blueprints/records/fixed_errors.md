@@ -2366,3 +2366,29 @@ other trainable model on the computer.
 **Symptom:** "Chain broken at row N: content tampered" on a record only ELI wrote.
 **Cause:** a confidence or a time that was a whole number was signed as "1" and read back from the database as "1.0".
 **Fix:** both are signed as they are read back, and a row signed the old way still checks. A row whose number was changed does not (3.0.203).
+
+## The web page's microphone had to be tapped to stop
+
+**Symptom (up to 3.0.203):** speaking to the server's page through a Bluetooth headset, the recording went on until the mic was tapped.
+**Cause:** the level that tells speech from the room was set once, before the phrase. A headset opens on digital silence and a
+browser raises its gain once nobody talks, so the room that followed counted as speech. And the page took one message a tap.
+**Fix:** the silence before a microphone's first sound is no room, and a phrase has ended too once it stays among its own quiet
+levels. **Conversation** in the page listens, answers aloud and listens again, with no tap between.
+
+## "... and mute it. Also set an alarm" lost the alarm
+
+**Symptom:** a last command that began with "also" was dropped without a word.
+**Cause:** what follows the last command was cut off as talk, whatever it said.
+**Fix:** a tail that starts an instruction is one.
+
+## Settings files stayed at the version first installed
+
+**Symptom (finished apps):** a file under `config/` that a later release changed never changed on a computer that had ELI already.
+**Cause:** the files were copied on the first start only.
+**Fix:** each is refreshed with the release, unless it was changed there.
+
+## "Image generation is not installed" in the finished apps
+
+**Symptom:** ELI would not draw, on any system.
+**Cause:** `transformers`, which the image models need, had left the finished apps with another feature.
+**Fix:** it is back, and the build draws a picture before it is released (not on Intel Macs: PyTorch has no build for them).

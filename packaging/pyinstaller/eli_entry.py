@@ -208,8 +208,9 @@ def _selftest() -> int:
     import traceback
     try:
         import eli                                    # noqa: F401
-        from eli.core.init_data import bootstrap_once
-        bootstrap_once()
+        from eli.core.init_data import init_all_data
+        if _not_built := [f"{name}: {why}" for name, ok, why in init_all_data() if not ok]:
+            raise RuntimeError("first run left stores unbuilt: " + "; ".join(_not_built))
         import eli.gui.main_window as gui
         import api.server                             # noqa: F401  web/phone server stack
         import segno                                  # noqa: F401  LAN QR codes in GUI

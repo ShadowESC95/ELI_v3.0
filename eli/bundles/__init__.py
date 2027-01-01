@@ -356,7 +356,7 @@ def _host() -> dict[str, Any]:
     }
 
 
-def _needs_server(bundle: Bundle) -> bool:
+def needs_server(bundle: Bundle) -> bool:
     return "server" in (bundle.extra.get("needs") or ())
 
 
@@ -406,7 +406,7 @@ def wait_for_body(poll_seconds: float = 0.25) -> bool:
 def _core(bundle: Bundle) -> Iterator[int | None]:
     """What the bundle asked of ELI's core, for as long as it runs: the port of ELI's local
     server, or None when it asked for nothing or the server could not be had."""
-    if not _needs_server(bundle):
+    if not needs_server(bundle):
         yield None
         return
     from eli.bundles import core_server
@@ -481,7 +481,7 @@ def spawn(bundle_id: str) -> subprocess.Popen:
         raise PermissionError(why)
     env = dict(os.environ)
     server = None
-    if _needs_server(bundle):
+    if needs_server(bundle):
         from eli.bundles import core_server
 
         port, server = core_server.start()

@@ -4,6 +4,9 @@ A bundle that is a program of its own (ELI VR is a Godot application) cannot cal
 Python. It says ``"needs": ["server"]`` in its description, and ELI makes sure its local server
 is answering before the bundle starts: the one already running if there is one, otherwise one
 started here, on this machine only, and stopped again when the bundle closes.
+
+While ELI's window is open and such a bundle is installed, that server answers all along
+(`keep_for_products`), so one opened from its own icon finds this ELI.
 """
 
 from __future__ import annotations
@@ -26,6 +29,10 @@ def running(port: int) -> bool:
     from eli.runtime.server_util import probe_eli_server
 
     return bool(probe_eli_server(port).get("eli_running"))
+
+
+_held: list[Any] = []
+_held_lock = threading.Lock()
 
 
 def _start(port: int) -> Any:
@@ -69,6 +76,36 @@ def start() -> tuple[int | None, Any]:
     while time.monotonic() < deadline and not running(port):
         time.sleep(0.25)
     return (port if running(port) else None), server
+
+
+def keep_for_products() -> None:
+    """Answer the installed bundles that reach ELI over its server, from now until ELI closes or `give_way`.
+    On a thread of its own: finding them reads folders, and the server takes a moment to start."""
+    def hold() -> None:
+        from eli.bundles import discover, needs_server
+
+        with _held_lock:
+            if _held or not any(map(needs_server, discover().values())):
+                return
+            port, server = start()
+            if server is not None:
+                _held.append(server)
+                log.info("ELI's installed products reach it on port %s, from this computer only", port)
+
+    threading.Thread(target=hold, name="eli-serve-products", daemon=True).start()
+
+
+def give_way(wait_seconds: float = START_SECONDS) -> None:
+    """Stop the server held for the products and wait until its port is free: the user's own (the phone's) takes its place."""
+    from eli.runtime.server_util import port_in_use
+
+    with _held_lock:
+        while _held:
+            server = _held.pop()
+            server.should_exit = server.force_exit = True
+            until = time.monotonic() + wait_seconds
+            while port_in_use(server.config.port) and time.monotonic() < until:
+                time.sleep(0.05)
 
 
 @contextlib.contextmanager

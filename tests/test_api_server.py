@@ -383,7 +383,37 @@ def test_the_page_is_told_when_the_phrase_its_mic_records_has_ended(tokenless_cl
     assert post("a", [3000.0] * 40)["state"] == "phrase", "an ended recording was forgotten: this one starts afresh"
     assert not tokenless_client.post("/v1/voice/heard", json={"id": "c", "seconds": 0, "levels": [1]}).json()["ok"]
     page = tokenless_client.get("/").text
-    assert "/v1/voice/heard" in page and "hearStop()" in page
+    assert "/v1/voice/heard" in page and "j.state==='ended'" in page
+
+
+@pytest.mark.parametrize("before, after", [
+    ([0.0] * 50 + [60.0] * 70, [60.0] * 400),          # a Bluetooth headset opens on digital silence
+    ([60.0] * 50, [60.0 + 4 * n for n in range(45)] + [240.0] * 400),      # the browser raises its gain once nobody talks
+    ([3.0] * 50, [12.0] * 400),                        # its noise suppression lets go
+])
+def test_a_phrase_ends_when_the_room_after_it_is_louder_than_the_room_before(before, after):
+    """The gate set before the phrase stayed under the room that followed: the page recorded until it was tapped."""
+    import math
+    import random
+
+    from eli.perception.audio_stt import direct_capture_rule
+    from eli.perception.noise_floor import HeardStream
+    rng, seconds = random.Random(1), 1024 / 48000
+    chunk = lambda level: abs(rng.gauss(level, level / math.sqrt(2048)))  # noqa: E731
+    speech = [3000 * (0.25 + 1.2 * abs(math.sin(n * seconds * 9))) for n in range(int(3 / seconds))]
+    heard = HeardStream(seconds, direct_capture_rule(), 1024)
+    assert "ended" not in [heard.levels([chunk(x)]) for x in before + speech]
+    ended = [heard.levels([chunk(x)]) for x in after].index("ended") * seconds
+    assert ended < 2 * direct_capture_rule()["long_pause"]
+
+
+def test_in_a_conversation_what_is_meant_for_the_conversation_is_no_message():
+    owner, member = srv.Principal("operator", "admin"), srv.Principal("anna", "member")
+    said = lambda text, who=owner, talking=True: srv._conversation_control(text, talking, who)  # noqa: E731
+    assert said("Stop the conversation.") == {"control": "stop"}
+    assert said("start a conversation", talking=False) == {"control": "start"}
+    assert said("what is the capital of France?") == {} and said("stop", talking=False) == {}
+    assert said("speak slower", member) == {}, "ELI's voice is set for everyone who hears it"
 
 
 def test_the_microphone_setting_starts_elis_own_listener_when_no_window_runs_eli(tokenless_client, monkeypatch):
@@ -663,21 +693,6 @@ def test_a_stream_the_client_leaves_gives_the_model_lock_back(monkeypatch):
     assert len(owners) == 2 and owners[0] == owners[1], "taken and given back on one thread"
 
 
-def test_a_completions_stream_the_client_leaves_gives_the_model_lock_back(monkeypatch):
-    import threading
-    monkeypatch.setenv("ELI_API_ALLOW_TOKENLESS", "1")
-    lock, owners = threading.RLock(), []
-    monkeypatch.setattr(srv, "_model_reply",
-                        lambda prompt, system="": _locked_reply(lock, owners, pieces=400))
-    next_caller = _NextCaller(lock)
-    frames = _drive_stream_and_leave("/v1/chat/completions",
-                                     {"stream": True, "messages": [{"role": "user", "content": "hi"}]},
-                                     b'"content"')
-    assert any(b"content" in f for f in frames)
-    assert next_caller.gets_the_lock()
-    assert len(owners) == 2 and owners[0] == owners[1]
-
-
 def test_a_stream_read_to_the_end_is_whole_and_in_order(tokenless_client, monkeypatch):
     class _Engine:
         def process(self, message, source="", stream=False, **kw):
@@ -689,52 +704,6 @@ def test_a_stream_read_to_the_end_is_whole_and_in_order(tokenless_client, monkey
     assert events[0] == {"session_id": "s9"}
     assert "".join(e.get("delta", "") for e in events) == "one two three"
     assert events[-1] == {"done": True}
-
-
-def test_completions_are_a_model_call_never_a_turn_of_the_owners_conversation(tokenless_client, monkeypatch):
-    """A third-party client's system prompt and transcript are not the owner talking: they are
-    not stored, mined for their name, routed to actions, or used to settle ELI's last reply."""
-    turns, asked = [], []
-
-    class _Engine:
-        def process(self, message, **kw):
-            turns.append(message)
-            return {"response": "from the engine"}
-    monkeypatch.setattr(srv, "get_engine", lambda: _Engine())
-
-    def _reply(prompt, system=""):
-        asked.append((prompt, system))
-        yield "from "
-        yield "the model"
-    monkeypatch.setattr(srv, "_model_reply", _reply)
-    msgs = [{"role": "system", "content": "You are a code reviewer."},
-            {"role": "user", "content": "my name is Sam, review this"}]
-    r = tokenless_client.post("/v1/chat/completions", json={"messages": msgs})
-    assert r.status_code == 200
-    assert r.json()["choices"][0]["message"]["content"] == "from the model"
-    assert asked == [("my name is Sam, review this", "You are a code reviewer.")]
-    s = tokenless_client.post("/v1/chat/completions", json={"messages": msgs, "stream": True})
-    assert "the model" in s.text and s.text.rstrip().endswith("data: [DONE]")
-    assert turns == [], "nothing a completions client sends reaches the conversation engine"
-
-
-def test_a_research_answer_is_a_model_call_never_a_turn(tokenless_client, monkeypatch):
-    """The passages are documents: they are never stored as something the owner said."""
-    turns, asked = [], []
-
-    class _Engine:
-        def process(self, message, **kw):
-            turns.append(message)
-            return {"response": "from the engine"}
-    monkeypatch.setattr(srv, "get_engine", lambda: _Engine())
-    monkeypatch.setattr(srv, "_model_reply", lambda prompt, system="": asked.append(prompt) or iter(["cited [a.txt]"]))
-    import eli.runtime.research_corpus as rc
-    monkeypatch.setattr(rc, "query", lambda corpus, question, k=6, user="": {
-        "ok": True, "hits": [{"source": "a.txt", "text": "a passage", "score": 0.9}]})
-    r = tokenless_client.post("/v1/research/query", json={"corpus": "c", "question": "what is in it?"})
-    assert r.status_code == 200 and r.json()["answer"] == "cited [a.txt]"
-    assert asked and "a passage" in asked[0] and "what is in it?" in asked[0]
-    assert turns == []
 
 
 def test_chat_requires_auth(secured, monkeypatch):

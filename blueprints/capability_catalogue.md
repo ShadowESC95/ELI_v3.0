@@ -2,8 +2,8 @@
 
 > Every action and every module of ELI, read from the handlers and modules themselves.
 >
-> **Method.** Action list comes from the live `capability_manifest.json` (**246**
-> entries; 215 routable, 245 in the executor's supported list, 246 in either),
+> **Method.** Action list comes from the live `capability_manifest.json` (**248**
+> entries; 217 routable, 247 in the executor's supported list, 248 in either),
 > verified against the `executor_enhanced.py` dispatch. **The always-current,
 > auto-generated action list with activation phrases is
 > `capabilities_and_actions.md`** — this catalogue is the deeper module-level read.
@@ -15,9 +15,9 @@
 
 ---
 
-## Headline finding: 246 is real but aliased
+## Headline finding: 248 is real but aliased
 
-The manifest's 246 entries are honest (*measured* by `capability_sync`, not asserted)
+The manifest's 248 entries are honest (*measured* by `capability_sync`, not asserted)
 but inflated by **alias families** — multiple action names routing to one
 behaviour. Collapsed, there are roughly **~110 distinct capabilities**. Alias
 families are grouped below so the real surface is visible.
@@ -81,6 +81,8 @@ families are grouped below so the real surface is visible.
 |---|---|
 | `CREATE_FILE`, `CREATE_FOLDER`, `READ_FILE`, `LIST_DIR` | Filesystem ops (path-allowlist gated). |
 | `MOVE_FILE`, `COPY_FILE`, `DELETE_FILE`, `PRINT_FILE` | Move or rename, copy, delete (to the system's trash, never erased; undone by "undo that") and print a file named in full, without its ending or as it is spoken (`system/named_files.py`). ELI never deletes in its own work without being told yes. |
+| `FIND_FILES` | Find files by name, kind, folder, date or the words in them (`system/file_search.py`): the user's own folders first; it says when it stopped early. |
+| `WRITE_EMAIL` | Write an email and open it filled in, in the mail program or webmail. Never sent by ELI. |
 | `SUMMARIZE_FILE` | Summarise a file's contents (also the route for "read your persona.auto.txt / settings"). |
 | `CONVERT_DOCUMENT` | Convert document formats. |
 | `CREATE_DOCUMENT` = `CREATE_DOC` = `DOC_GENERATE` = `GENERATE_DOCUMENT` = `WRITE_DOCUMENT` | Generate a document (the Report-Builder family). |
@@ -231,7 +233,7 @@ voice, coding, memory, introspection, autonomy, remediation, and plugins.
 
 ---
 
-# Part 2 — `runtime/` module catalogue (102 files, 35.9k lines)
+# Part 2 — `runtime/` module catalogue (103 files, 36.0k lines)
 
 The largest package. It's the **grounding/governance + introspection + plumbing**
 layer that wraps the probabilistic model. Grouped by function:
@@ -334,7 +336,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3419 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `gguf_inference.py` | 3452 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
 | `inference_broker.py` | 545 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
@@ -482,7 +484,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `building.py`, `composer.py`, `games.py`, `urges.py`, `embodiment.py` | ~3400 | ELI's hand on its world: `building.apply` checks, records and applies edits through the policy and ledger (shapes by name, parts, props, paintings, the own room's sky and ground, a `note` pinned as a thought); `composer.compose` turns a sentence or a moment of ELI's own into edits by a grammar-held model call, with what was plainly said held to; `games` sets a game at once by rules and the record (six kinds, the range with its six arms and rings), ELI's words following from the model in the background, and keeps each result (hits, shots, each arm's part) as a moment; `urges` keeps the moments of ELI's own life (events and its thoughts) and acts on the one it is most curious about as a figure; `embodiment` keeps the live scene a body reports (room, where the user stands and looks, the record in their hand with what is on record behind it) for the prompt. |
 | `spatial_feed.py`, `shown.py` | 1616 | The world feed ELI VR reads (`/v1/world/*`): rooms, ELI's things, its log and what is on its mind. `shown.items` puts ELI's records in its rooms: memories (Memory Archive), goals (Upgrade Bay), beliefs (Evidence Wall), disagreements (Anomaly Room), and what ELI did for the user, read from the evidence ledger (only what worked, only the owner's): what it found (`found`: search, news, weather) on the Evidence Wall, what it wrote (`written`) in the Workshop, what it is playing (`playing`) in the Core Room, and the pictures it took or looked at (`seen`, served only by their ledger row at `/v1/world/picture/<row>`), each with its `lines`; ELI's thoughts as sheets (`thought`, the newest six of each room, with the thought, decision, chance, outcome and when); `coming_up` carries the owner's agenda for the next day and a half. `POST /v1/world/body` takes the real things the body can draw, which ELI places by id (`building.PROP`, with `turn`), and ELI may paint (`painting` with `art`). What ELI did for the user and the turn of the day are moments ELI may act on (`urges`). |
 
-## `gui/` (PySide6 desktop) — 25.3k lines
+## `gui/` (PySide6 desktop) — 25.4k lines
 | Module | LOC | Role |
 |---|---|---|
 | `main_window/` | package | Main window (`window.py` plus the `_mixins/`): the top-level tabs + adapters (CentralMemory/LocalModel/Ollama/Executor bridges), chat, drag-drop, reasoning-mode auto-select, all toggles. |
@@ -571,6 +573,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `undo.py` | 357 | What ELI changes on disk, kept so that it can be put back. |
 | `ways.py` | 206 | Ways: how ELI got something done before, so that it does the like again that way. |
 | `reactions.py` | 187 | What the user's next message says of ELI's last reply, and everything that reply rested on settled by it: its figure, the route its message was read as, the memories shown to it and the claims it used. |
+| `completions.py` | 92 | Another program's own question to the model ELI has loaded (/v1/chat/completions: an ELI product, or any program that speaks that form). |
 
 ## `cognition/`
 | Module | Lines | Role |
@@ -668,8 +671,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/world_games.py` | 38 | Games ELI makes up for its rooms, asked for from the desktop. |
 | `effectors/world_models.py` | 50 | Models for ELI's rooms: imported from a file, or fetched by what they are. |
 | `routing/about_user.py` | 55 | Questions about the user that their own record answers. |
-| `routing/apps.py` | 228 | Apps, windows, folders and sites opened, closed, moved and brought back. |
-| `routing/files.py` | 521 | What is said to a file, a folder or a document: read, list, summarise, find, make, mend, convert. |
+| `routing/apps.py` | 231 | Apps, windows, folders and sites opened, closed, moved and brought back. |
+| `routing/files.py` | 519 | What is said to a file, a folder or a document: read, list, summarise, find, make, mend, convert. |
 | `routing/last_turn.py` | 117 | Questions about ELI's last reply: why, how sure, from what. |
 | `routing/lookups.py` | 269 | What is looked up now: the time, the weather, the news, a search, what changes from week to week. |
 | `routing/making.py` | 122 | Code asked for: a script, a project, made-up data, a program tested, ELI's own source patched, the changes shown. |
@@ -708,6 +711,10 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `routing/whole_message.py` | 306 | A whole message, which may hold a paste, a greeting, several commands and talk: what each part tells ELI to do is carried out, in order, and the rest is answered. |
 | `routing/work_for_later.py` | 124 | A task told to be done at a time to come ("get the morning report ready for 7"), given to the background workers. |
 | `routing/command_parser.py` | 2040 | The command language: a sentence read as what it tells ELI to do. |
+| `effectors/email_draft.py` | 84 | WRITE_EMAIL: an email written and put, ready to look over, in the user's own mail program or web mail. |
+| `effectors/files_found.py` | 64 | FIND_FILES: the files on this computer that fit what is known of them (system/file_search). |
+| `routing/email_asked.py` | 49 | An email to be written: whom it is to, what it should say, and where it opens. |
+| `routing/files_sought.py` | 69 | A file looked for by what is known of it: "find the pdf on my desktop", "which files mention the harbour project", "the newest file in my downloads". |
 
 ## `core/`
 | Module | Lines | Role |
@@ -715,7 +722,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `confidence.py` | 9 | The one confidence-score to label mapping. |
 | `full_control.py` | 46 | ELI Full Control — a single master override that lifts ELI's safety barriers. |
 | `gpu_pack_runtime.py` | 60 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
-| `init_data.py` | 254 | First-run data initialiser — build ELI's FULL database architecture up front. |
+| `init_data.py` | 256 | First-run data initialiser — build ELI's FULL database architecture up front. |
 | `llama_cpu_compat.py` | 239 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
 | `model_tier.py` | 165 | Model-capability tier — the single signal that lets ELI's cognition budgets |
 | `secure_io.py` | 93 | Race-free writing of files that must never be world-readable. |
@@ -763,7 +770,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `speaker_id.py` | 370 | Speaker identification for shared machines. |
 | `voice_intent.py` | 105 | Partial STT, barge-in and TTS cancel hooks. |
 | `conversation.py` | 448 | Conversation mode: talking with ELI the way people talk, with no wake word for each turn. |
-| `noise_floor.py` | 277 | The room's level at the microphone, followed as it changes, and the gate for speech set over it. |
+| `noise_floor.py` | 309 | The room's level at the microphone, followed as it changes, and the gate for speech set over it. |
 | `qwen3_runtime.py` | 250 | The isolated runtime Qwen3-TTS runs in, made on a machine whose GPU has room for it. |
 | `qwen3_worker.py` | 127 | Qwen3-TTS's worker: runs inside the isolated runtime ELI makes for it (eli/perception/qwen3_runtime.py), never in ELI's own environment. |
 | `reply_language.py` | 98 | The language a reply is written in, so the voice that speaks it can be one that speaks it. |
@@ -788,7 +795,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `code_mode.py` | 92 | Code-mode — the model writes a small program against ELI's own capabilities. |
-| `repo_context.py` | 56 | Repo-context retrieval for the coding agent (Advancement C). |
+| `repo_context.py` | 54 | Repo-context retrieval for the coding agent (Advancement C). |
 | `restricted_exec.py` | 228 | In-process restricted execution for code-mode. |
 | `patches.py` | 141 | What a coding-agent candidate would change in one of ELI's own files, as a proposal; nothing here writes. |
 | `budget.py` | 85 | Shared wall-clock budget for the coding agent. |
@@ -820,6 +827,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `process_guard.py` | 455 | Verified process-kill safety for CLOSE_APP and friends. |
 | `named_files.py` | 162 | The file or folder a person means by its name: said in full, without its ending, or spoken ("the harbour plans" is harbour_plans.docx). |
+| `file_search.py` | 186 | Files looked for by what is known of them: words of their name, their kind, where they are, what is written in them, when they were changed, which is newest or biggest. |
 
 ## `utils/`
 | Module | Lines | Role |
@@ -868,7 +876,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `gui/`
 | Module | Lines | Role |
 |---|---:|---|
-| `branding.py` | 113 | Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico). |
+| `branding.py` | 119 | Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico). |
 | `code_editor.py` | 270 | The code editor and its file row, for Coding and Labs ▸ Sim/IDE. |
 | `coding_tab.py` | 419 | The Coding page: the editor with ELI beside it, and ELI's own tests. |
 | `tabs/audit_tab.py` | 172 | The Audit page: what ELI did, whether the record is whole, how the last answer was made. |
@@ -896,7 +904,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `labs/workspaces_tab.py` | 420 | Workspaces tab. |
 | `license_dialog.py` | 292 | Licence activation and purchase dialogs. |
 | `main_window/_common.py` | 145 | Shared imports, constants and helpers of the main window. |
-| `main_window/_mixins/chrome_io.py` | 1809 | `ChromeIoMixin`: window chrome, input and output. |
+| `main_window/_mixins/chrome_io.py` | 1813 | `ChromeIoMixin`: window chrome, input and output. |
 | `main_window/_mixins/conversation.py` | 1502 | `ConversationMixin`: sending a message, the reply, and the media controls that run without a model. |
 | `main_window/_mixins/features.py` | 737 | `FeaturesMixin`: feature toggles and their handlers. |
 | `main_window/_mixins/image.py` | 208 | `ImageMixin`: image generation and attachments. |
@@ -906,7 +914,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `main_window/_mixins/settings_model.py` | 2178 | `SettingsModelMixin`: settings and model loading. |
 | `main_window/_mixins/tabs.py` | 1062 | `TabsMixin`: building the tabs. |
 | `main_window/widgets.py` | 378 | Widgets of the main window. |
-| `main_window/window.py` | 846 | `EliMainWindow`, the main application window. |
+| `main_window/window.py` | 852 | `EliMainWindow`, the main application window. |
 | `off_thread.py` | 41 | Blocking work off the Qt window's thread, with the window kept alive meanwhile. |
 | `tabs/extensions_tab.py` | 2029 | Extensions: plugins, MCP servers and the marketplace (browse, scan, install, revoke). Settings ▸ Marketplace shows this tab opened at Browse. |
 | `design.py` | 219 | ELI's design, as every ELI application draws it (ELI Creation Station, ELI Legal): a near-black ground with a faint cyan grid, glass panels edged with cyan hairlines, ELI's cyan-to-magenta for the one thing that matters most on a screen, and each page its own colour in the rail. |
@@ -946,7 +954,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `tts/plugin.py` | 43 | TTS (Text-to-Speech) plugin for ELI. |
 | `weather/plugin.py` | 196 | Weather plugin: `GET_WEATHER` (geocode plus open-meteo, toggle-gated). Current conditions, or the forecast for a named day; a day word is never the place. |
 | `web/plugin.py` | 533 | Web plugin: `WEB_SEARCH` (toggle-gated). |
-| `web_automation/plugin.py` | 85 | Web Automation plugin for ELI – lazy Playwright import, safe under broken installs. |
+| `web_automation/plugin.py` | 100 | Web Automation plugin for ELI – lazy Playwright import, safe under broken installs. |
 
 ## `kernel/`
 | Module | Lines | Role |
@@ -997,7 +1005,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `chooser.py` | 150 | At start-up, when bundles are installed: open ELI v3, or one of them, in its place. |
-| `core_server.py` | 82 | ELI's local server, for a bundle that reaches the core over it. |
+| `core_server.py` | 119 | ELI's local server, for a bundle that reaches the core over it. |
 | `shared_memory.py` | 213 | What ELI's other applications share with ELI: one database for each, beside ELI's own memory. |
 
 ## `tools/`
@@ -1019,7 +1027,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `mic_diag.py` | 112 | ELI Microphone Diagnostic |
 | `news/news_fetcher.py` | 523 | ELI Web Learning Module — News & Current Events Fetcher |
 | `news/news_synthesis.py` | 786 | News synthesis cadence |
-| `registry/capabilities_doc.py` | 619 | capabilities_doc.py — regenerate blueprints/capabilities_and_actions.md. |
+| `registry/capabilities_doc.py` | 624 | capabilities_doc.py — regenerate blueprints/capabilities_and_actions.md. |
 | `registry/capability_registry.py` | 30 | Process-local capability registry (`register_capability`). |
 | `registry/capability_updater.py` | 193 | capability_updater.py |
 | `image_engine/image_engine/memory.py` | 179 | `ImageMemory` |

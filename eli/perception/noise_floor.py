@@ -39,6 +39,18 @@ def _robust(values: List[float]) -> Optional[Tuple[float, float]]:
     return med, _MAD_TO_SIGMA * mad
 
 
+def _parting(levels: List[float]) -> float:
+    """The level that best parts `levels` into a quiet and a loud group (Otsu's: the most variance between the two)."""
+    s = sorted(levels)
+    total, n, low, best, at = sum(s), len(s), 0.0, -1.0, s[0]
+    for i in range(1, n):
+        low += s[i - 1]
+        between = i * (n - i) * (low / i - (total - low) / (n - i)) ** 2
+        if between > best:
+            best, at = between, 0.5 * (s[i - 1] + s[i])
+    return at
+
+
 def _starts_a_phrase(rows, gate: float, phrase_s: float, gap_s: float) -> bool:
     """Whether the room's chunks `rows` (t_end, seconds, log level, was speech) would have started a
     phrase over `gate` (a log level): `phrase_s` of them above it, no quiet stretch longer than
@@ -249,7 +261,12 @@ class HeardStream:
     does not reach by chance, its median and Z robust deviations (as near_speech and LevelOnset judge a frame) and
     the chance error of one chunk's level, once it has been heard for `room_s`; the configured start until then.
     A television as loud at the microphone as the person is not told from them by level (test_the_gate_in_each_room):
-    it can start and end a phrase. A headset's or a phone's microphone hears the person far louder than the room."""
+    it can start and end a phrase. A headset's or a phone's microphone hears the person far louder than the room.
+
+    The room a browser gives changes under a phrase: a Bluetooth headset opens on digital silence, and the browser
+    raises its own gain once nobody talks. Left over the gate set before, it held the phrase open to its limit. So
+    the silence before the microphone's first sound is no room, and a phrase has ended too when its last
+    `long_pause` stayed among its quiet levels, as its own levels part into quiet and loud (_parting)."""
 
     def __init__(self, seconds: float, rule: dict, samples: int = 0):
         self._rule = rule
@@ -259,7 +276,12 @@ class HeardStream:
                                 long_pause=rule["long_pause"], long_after=rule["long_after"], limit=rule["limit"])
         self.gate = float(rule["start_gate"])
         self._t = 0.0
+        self._said: List[float] = []
         self.state = "waiting"
+
+    def _fell_quiet(self) -> bool:
+        last = math.ceil(self._rule["long_pause"] / self.phrase.seconds)
+        return len(self._said) > last and max(self._said[-last:]) < _parting(self._said)
 
     def levels(self, levels) -> str:
         """Takes the next chunks' RMS levels (16-bit units); 'waiting', 'phrase' or 'ended'."""
@@ -268,10 +290,20 @@ class HeardStream:
             chance = Z / math.sqrt(2.0 * self._samples) if self._samples else 0.0
             self.gate = math.exp(room[0] + Z * room[1] + chance)
         for rms in levels:
+            if not rms and not self._t:
+                continue
             self._t += self.phrase.seconds
             self.floor.push(float(rms), self.phrase.seconds, self._t, samples=self._samples)
-            if self.phrase.chunk(float(rms), self.gate) == "ended":
+            heard = self.phrase.chunk(float(rms), self.gate)
+            if self.phrase.started:
+                self._said.append(math.log(max(float(rms), 1.0)))
+            else:
+                self._said.clear()
+            if heard == "ended":
                 self.state = "ended"
                 return self.state
+        if self._fell_quiet():
+            self.state = "ended"
+            return self.state
         self.state = "phrase" if self.phrase.started else "waiting"
         return self.state

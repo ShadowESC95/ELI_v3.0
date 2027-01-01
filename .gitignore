@@ -229,3 +229,6 @@ eli/RELEASE.manifest
 
 # What a source checkout caches while it runs
 /cache/
+
+# the plugin registries a user adds (the official one is in the code)
+config/plugin_registries.json

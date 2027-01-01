@@ -11,8 +11,8 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,061 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
-> 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
+> **215,744 lines across 680 Python files in `eli/`**, plus `api/server.py` (5,822 lines).
+> 248 capabilities in `capability_manifest.json`, 217 of them routable and 247 in the
 > executor's supported list.
 
 ---
@@ -37,26 +37,26 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 35,907 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,426 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 25,341 | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
-| `eli/cognition` | 26,710 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/runtime` | 35,999 | 103 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,693 | 101 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (231 of the 247 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 25,357 | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
+| `eli/cognition` | 26,743 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 14,854 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
-| `eli/core` | 13,731 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
-| `eli/perception` | 14,963 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
+| `eli/core` | 13,733 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
+| `eli/perception` | 14,995 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
 | `eli/memory` | 10,318 | 12 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
 | `eli/world` | 7,911 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
-| `eli/plugins` | 6,115 | 33 | Plugin manager, marketplace client, bundled plugins |
-| `eli/tools` | 5,929 | 25 | Image engine, news, capability registry, document tools |
+| `eli/plugins` | 6,130 | 33 | Plugin manager, marketplace client, bundled plugins |
+| `eli/tools` | 5,934 | 25 | Image engine, news, capability registry, document tools |
 | `eli/planning` | 5,631 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,463 | 12 | LoRA self-training pipeline |
 | `eli/integrations` | 4,145 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
-| `eli/coding` | 2,609 | 16 | `CodeAgent`: plan → search → verify → repair |
+| `eli/coding` | 2,607 | 16 | `CodeAgent`: plan → search → verify → repair |
 | `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
 | `eli/utils` | 2,869 | 7 | Logging, platform compatibility |
 | `eli/setup` | 1,223 | 8 | The setup window and the terminal installer |
-| `eli/system` | 2,002 | 4 | Portable app control, process guard |
-| `eli/bundles` | 4 | 969 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
+| `eli/system` | 2,188 | 5 | Portable app control, process guard |
+| `eli/bundles` | 4 | 1006 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
 | `eli/body` | 3 | 911 | The body map: ELI's own code (`source.py`) and the machine it runs on (`machine.py`), kept in `body.sqlite3` |
 | `eli/onboarding` | 2 | 669 | Onboarding interview |
 | `eli/contracts` | 2 | 176 | Typed runtime-status contracts |
@@ -67,8 +67,8 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 The largest files: `eli/kernel/engine.py` (5,247 lines, plus 8,057 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,255:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,831), `eli/memory/memory.py` (4,606), `eli/cognition/agent_bus.py` (3,445),
-`eli/cognition/gguf_inference.py` (3,419), `eli/core/hardware_profile.py` (2,930),
+`api/server.py` (5,822), `eli/memory/memory.py` (4,606), `eli/cognition/agent_bus.py` (3,445),
+`eli/cognition/gguf_inference.py` (3,452), `eli/core/hardware_profile.py` (2,930),
 `eli/gui/labs/report_tab.py` (3,084) and `eli/perception/audio_stt.py` (2,835).
 
 ---
@@ -406,8 +406,8 @@ The known weak seam is internal state leaking into spoken output on the plain CH
 
 ## 10. Execution layer (`eli/execution/executor_enhanced.py`)
 
-- `execute(action, args) -> dict`. The executor's supported list holds **245 actions**; the
-  manifest declares **246 capabilities**, of which **215 are routable** and 245 are in the
+- `execute(action, args) -> dict`. The executor's supported list holds **247 actions**; the
+  manifest declares **248 capabilities**, of which **217 are routable** and 247 are in the
   supported list.
 - **Effectors** (`eli/execution/effectors/`): 229 of the supported actions are registered by an
   effector module and run there; the executor looks an action up in the registry

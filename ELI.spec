@@ -19,7 +19,7 @@ Design notes
   self-inspects its own code (code examiner, truth report, plugin discovery,
   self-upgrade) and resolves its project root by locating that tree.
 * GGUF models and diffusion weights are runtime downloads — never bundled
-  (size; see packaging/runtime_asset_manifest.json). The Kokoro voice's files
+  (size). The Kokoro voice's files
   are bundled (tts_kokoro/, fetched pinned by CI before the build).
 * Mutable-state routing for frozen installs lives in
   packaging/pyinstaller/rthook_eli_frozen_paths.py.
@@ -265,6 +265,14 @@ hiddenimports += collect_submodules("api")
 # numpy 2.x: the standard hook missed numpy._core._exceptions on Linux and
 # the frozen app died importing numpy — collect the whole package explicitly.
 hiddenimports += collect_submodules("numpy")
+# The whole standard library: scripts ELI writes and the tests it runs on them go through this app's own Python,
+# which had only what ELI's code imports. Less the parts left out below, and the ones only Python's own developers use.
+for _top in sorted(m for m in sys.stdlib_module_names if m[0] != "_"):
+    if _top in ("tkinter", "turtle", "turtledemo", "idlelib", "lib2to3", "ensurepip", "test", "antigravity", "this", "readline", "pydoc_data"):
+        continue
+    _at = _ilu.find_spec(_top)
+    if _at is not None:
+        hiddenimports += collect_submodules(_top) if _at.submodule_search_locations else [_top]
 # Dynamic-dispatch third-party packages PyInstaller cannot trace statically.
 for pkg in ("pyttsx3", "plyer.platforms", "uvicorn"):
     hiddenimports += _optional_collect(pkg)
@@ -408,6 +416,8 @@ excludes = [
     # took it (and libreadline) along with the standard library modules that import it when they can
     # (cmd, pdb, code); ELI never edits lines at a terminal prompt, and those modules run without it.
     "readline",
+    # GNU dbm is under the GPL and Berkeley DB under its maker's terms; dbm.sqlite3 and dbm.dumb need neither.
+    "_gdbm", "dbm.gnu", "_dbm", "dbm.ndbm",
 ]
 
 if sys.platform == "darwin":

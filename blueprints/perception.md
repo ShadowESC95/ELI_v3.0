@@ -143,7 +143,9 @@ One rule for the listener's own capture (`_listen_adaptive_pause`) and a browser
 conversation the person's own), the long one once it has gone on, or at the cap; one too short to be
 a phrase is a noise and forgotten. `direct_capture_rule` is the one place those timings are read. A
 browser hears the room only for a moment before the person speaks, so its gate is the level the room
-does not reach by chance (median and Z robust deviations); a television talking as loud as the person
+does not reach by chance (median and Z robust deviations). That room changes under a phrase (a Bluetooth headset opens on
+silence, the browser raises its gain), so there a phrase also ends once its last `long_pause` stayed among its quiet
+levels (`_parting`); a television talking as loud as the person
 can still start and end a phrase there.
 
 **ELI's own listener, for the server too.** The window's Mic button saves `mic_enabled` and turns Mic back on at start; a server with no

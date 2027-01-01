@@ -633,7 +633,9 @@ class ChromeIoMixin:
                     return
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
+        from eli.bundles import core_server
         from eli.runtime.server_util import effective_api_port
+        core_server.give_way()
         os.environ.pop("ELI_API_PORT", None)
         try:
             port = int(self._srv_port_spin.value())
@@ -1021,6 +1023,8 @@ class ChromeIoMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         self._eli_server_update_ui("stopped")
+        from eli.bundles import core_server
+        core_server.keep_for_products()
 
     def _eli_server_rotate_token(self) -> None:
         """Mint a fresh LAN access token, retiring every paired device. The running server reads

@@ -34,14 +34,14 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,061 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
-an embedded dashboard) and **643 test files** under `tests/`.
+**215,744 lines across 680 Python files** in `eli/`, plus `api/server.py` (5,822 lines with
+an embedded dashboard) and **646 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 25.3k | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
-| `execution/` | 23.4k | 97 | `routing/` reads a message, `effectors/` carry the actions out |
-| `runtime/` | 35.9k | 102 | grounding, evidence, introspection, surfaces, daemons |
+| `gui/` | 25.4k | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `execution/` | 23.7k | 101 | `routing/` reads a message, `effectors/` carry the actions out |
+| `runtime/` | 36.0k | 103 | grounding, evidence, introspection, surfaces, daemons |
 | `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
 | `kernel/` | 14.9k | 23 | the engine composed from `stages/` mixins, pipeline tracing |
 | `core/` | 13.7k | 39 | paths, settings, hardware profile |
@@ -57,7 +57,7 @@ an embedded dashboard) and **643 test files** under `tests/`.
 
 **The largest files:** `engine.py`
 (5.2k, with another 8.1k in its stage mixins), `executor_enhanced.py` (4.3k), `routing/command_parser.py` (2.0k),
-`api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.4k),
+`api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.5k),
 `hardware_profile.py` (2.9k), `gui/labs/report_tab.py` (3.1k).
 
 ## 3. Architecture, layer by layer
@@ -68,8 +68,8 @@ an embedded dashboard) and **643 test files** under `tests/`.
   (balanced, max GPU, max context) is a setting.
 - **Routing**: `execution/routing/` reads a message with the command parser first, then a reader for
   each kind of thing, then what ELI has learned from the user's own requests, then a grammar-held
-  intent model, resolving to one of **246 manifest capabilities**
-  (215 routable, 245 in the executor's supported list, 246 in either). The full reference
+  intent model, resolving to one of **248 manifest capabilities**
+  (217 routable, 247 in the executor's supported list, 248 in either). The full reference
   with activation phrases is `capabilities_and_actions.md`.
 - **Orchestration**: `kernel/engine.py` runs the gradient orchestrator for all CHAT modes
   (Quick is light, Expert is deep); `dispatch_specialists()` composes the 15-agent
@@ -105,7 +105,7 @@ an embedded dashboard) and **643 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 643 test files; the structural tests catch broken
+5. **A large safety net.** 646 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)

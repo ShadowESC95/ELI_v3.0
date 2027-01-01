@@ -97,7 +97,13 @@ _SEED_FILES = (
     "THIRD_PARTY_NOTICES.md",
     "README.md",
 )
-_PRESERVE = ("config",)
+# ELI's settings files follow the release, but one the user (or ELI for them) changed is kept: what each was when it
+# was copied in is in _SHIPPED_AS. Nothing but a release writes the folders and the examples in _ALWAYS_OURS, and the
+# one file shipped before that record was kept, and no more, is known by its hash.
+_KEEPS_CHANGES = "config"
+_SHIPPED_AS = ".shipped.json"
+_ALWAYS_OURS = ("templates/", "licensing/")
+_SHIPPED_BEFORE = {"plugin_registries.json": "e4251fa4bd7b9319"}
 
 
 def _warn(msg: str) -> None:
@@ -190,6 +196,35 @@ def _safe_copy_tree(src: Path, dst: Path) -> None:
         _safe_copy_file(f, target)
 
 
+def _hash_of(path: Path) -> str:
+    import hashlib
+    try:
+        return hashlib.sha256(path.read_bytes().replace(b"\r", b"")).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def _refresh_settings(src: Path, dst: Path) -> None:
+    import json
+    record = dst / _SHIPPED_AS
+    try:
+        before = dict(json.loads(record.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        before = dict(_SHIPPED_BEFORE)
+    now = {f.relative_to(src).as_posix(): _hash_of(f) for f in src.rglob("*") if f.is_file()}
+    for rel in now:
+        target = dst / rel
+        ours = rel.startswith(_ALWAYS_OURS) or rel.endswith(".example.json")
+        if ours or not target.exists() or _hash_of(target) == before.get(rel):
+            _safe_copy_file(src / rel, target)
+    for rel, shipped in before.items():
+        gone = dst / rel
+        if rel not in now and gone.is_file() and _hash_of(gone) == shipped:
+            gone.unlink()
+    dst.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(now, indent=1), encoding="utf-8")
+
+
 def _seed(bundle: Path, root: Path) -> None:
     version = _seed_stamp(bundle)
     marker = root / ".eli_frozen_seed_version"
@@ -205,13 +240,8 @@ def _seed(bundle: Path, root: Path) -> None:
         if not src.is_dir():
             continue
         dst = root / rel
-        if rel in _PRESERVE and dst.exists():
-            for f in src.rglob("*"):
-                if f.is_file():
-                    target = dst / f.relative_to(src)
-                    if not target.exists():
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        _safe_copy_file(f, target)
+        if rel == _KEEPS_CHANGES:
+            _refresh_settings(src, dst)
         else:
             if dst.exists():
                 shutil.rmtree(dst, ignore_errors=True)

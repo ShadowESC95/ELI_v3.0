@@ -303,6 +303,8 @@ and ELI opens or reports the right thing.
 ### 🪟 Apps & windows
 - "open spotify" · "launch firefox" · "open the file manager" · "open github.com" · "go to settings"
 - "open pasta recipes on bbc.co.uk" (looks for them on that site)
+- "write an email to anna@example.com saying I will be late" · "draft an email to my landlord about the boiler":
+  it opens in your mail program, or in Gmail, Outlook or Yahoo, filled in. You send it; ELI never does.
 - "close chrome" · "focus the browser" · "switch to workspace 2"
 - "tile windows" · "maximise the window" · "show desktop" · "next window"
 
@@ -316,6 +318,9 @@ and ELI opens or reports the right thing.
 - "move the tide tables into documents" · "copy report.docx to my desktop" · "rename draft.md to final.md" ·
   "delete old.txt" (it goes to the trash, and "undo that" brings it back) · "print the harbour plans".
   A file is found by its name in full, without its ending, or as you would say it.
+- "find the pdf on my desktop" · "which files mention the harbour project" · "find the newest file in my downloads":
+  by name, kind, folder, date or the words written in them. It looks in your own folders first, and says so when it
+  stopped before it had looked everywhere.
 - "list the files in ~/Documents" · "write a note saying buy milk" · "search notes for budget"
 - "compare a.csv and b.csv" · "diff old.txt new.txt" (what differs between two files)
 - What ELI just wrote: "save that as a document" · "save your answer as report.md" · "save that to my notes"
@@ -747,6 +752,12 @@ The token rides in the link's **fragment** — the part after the `#` (`…:8081
 any proxy log in between). When the page loads it reads the token from the fragment, stores it
 locally, then **wipes it from the address bar** so it isn't left in your history either. Links with
 `?token=` work too, but everything ELI prints or displays uses the safe fragment form.
+
+### Talk hands-free, with a headset
+Press **💬 Conversation** under the message box once. Then just talk: ELI hears when you stop, answers aloud, and listens
+again. Nothing more to press. Say "stop the conversation" to end it; "speak slower" and "use the British voice" work too.
+Keep the page open: the screen stays on by itself, as a phone that locks takes the microphone away. While ELI speaks it
+does not listen: press the microphone button to cut it off.
 
 ### Voice from the phone needs HTTPS
 Browsers block the microphone on a plain `http://` LAN address, so the phone **mic** needs a

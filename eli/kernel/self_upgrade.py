@@ -338,12 +338,12 @@ class SelfUpgrader:
         try:
             dl = _run(
                 ["gh", "release", "download", tag, "--repo", repo,
-                 "--pattern", "eli_v2_0-*.whl", "--dir", str(work), "--clobber"],
+                 "--pattern", "eli_v3-*.whl", "--dir", str(work), "--clobber"],
                 timeout=180,
             )
             if not dl["ok"]:
                 return None, f"release {tag} publishes no wheel — not applicable to this install."
-            wheels = sorted(work.glob("eli_v2_0-*.whl"))
+            wheels = sorted(work.glob("eli_v3-*.whl"))
             if not wheels:
                 return None, f"release {tag} publishes no wheel — not applicable to this install."
             wheel = wheels[-1]

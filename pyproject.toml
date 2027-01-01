@@ -159,6 +159,7 @@ llm = [
 # Not on an Intel Mac: PyTorch's last build for one (2.2) cannot read the NumPy the rest of ELI needs.
 image = [
     "diffusers>=0.20; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "transformers>=5.6; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "safetensors>=0.3; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "accelerate>=0.20; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]

@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               215,061 LOC · 674 files · desktop GUI + web app server               ║
+║               215,744 LOC · 680 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -62,7 +62,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
         │              └────────────────────────────┬─────────────────────────────────────┘
         ▼                                           ▼
 ┌─ EXECUTION ───────────────────────────────────────────────────────────────────────┐
-│  execution/executor_enhanced.py  245 supported actions · 246 capabilities (215 routable)  │
+│  execution/executor_enhanced.py  247 supported actions · 248 capabilities (217 routable)  │
 │  effectors/ (229 registered actions) · media_runtime · operator_actions             │
 │  PLUGINS(10): calendar document_reader media notes pomodoro weather                 │
 │              system_stats tts web web_automation        eli/coding :: CodeAgent     │
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (215,061 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (215,744 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -142,8 +142,8 @@ eli/  (215,061 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── scheduler.py             timed jobs
 │   ├── pipeline.py · state.py · world_model.py · self_upgrade.py
 │
-├── execution/         23.4k ─── route → act
-│   ├── executor_enhanced.py    4.3k   245 supported / 246 manifest
+├── execution/         23.7k ─── route → act
+│   ├── executor_enhanced.py    4.3k   247 supported / 248 manifest
 │   ├── router_enhanced.py      entry: route() → routing/
 │   ├── effectors/ (one module per action family + registry.py: 229 registered actions)
 │   ├── routing/ (whole_message.py → reading_order.py → command_parser.py, then a reader per kind of thing)
@@ -155,14 +155,14 @@ eli/  (215,061 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
 ├── cognition/         26.7k ─── think
 │   ├── agent_bus.py    3.4k   15 agents + dispatch
 │   ├── orchestrator.py        12-stage deep retrieval
-│   ├── gguf_inference.py 3.4k · inference_broker.py   model-agnostic inference
+│   ├── gguf_inference.py 3.5k · inference_broker.py   model-agnostic inference
 │   ├── reasoning_modes.py · hyde.py · reranker.py · llm_intent.py
 │   ├── persona.py · persona_updater.py  (+ persona.txt, persona.auto.txt)
 │   ├── context_synthesiser.py · working_memory.py
 │   ├── output_governor.py · self_claims.py · memory_diag.py
 │   └── grounded_status.py · introspection_agent.py · tone_analyzer.py
 │
-├── runtime/           35.9k ─── grounding spine + daemons (102 files)
+├── runtime/           36.0k ─── grounding spine + daemons (103 files)
 │   ├── runtime_snapshot.py · grounding_escalation.py
 │   ├── evidence_ledger.py · evidence_arbitration.py · command_splitter.py
 │   ├── persistence_gate.py · truth_report.py · control_contracts.py
@@ -205,7 +205,7 @@ eli/  (215,061 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── hardware_profile.py · startup_hardware_optimizer.py · load_plan.py
 │   ├── model_download.py
 │
-├── gui/               25.3k ─── PySide6 desktop
+├── gui/               25.4k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
 │   └── panels/  (startup.py · model_choice.py · load_fit.py: the start-up window; hardware_dock.py)
 │
@@ -213,7 +213,7 @@ eli/  (215,061 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── tools/              5.9k ─── image_engine · news · document tools
 ├── integrations/ 4.1k · licensing/ 4.7k · bundles/ 1.0k · editions/ 0.1k
-├── contracts/ 0.2k · cli/ 0.1k · system/ 2.0k · utils/ 2.9k · setup/ 1.2k · onboarding/ 0.7k
+├── contracts/ 0.2k · cli/ 0.1k · system/ 2.2k · utils/ 2.9k · setup/ 1.2k · onboarding/ 0.7k
 ```
 
 ---

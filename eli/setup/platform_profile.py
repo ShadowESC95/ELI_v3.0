@@ -108,7 +108,7 @@ def install_script_for_profile(root, profile: Optional[InstallProfile] = None):
 
     root = Path(root)
     prof = profile or detect_install_profile()
-    cpu_only = os.environ.get("ELI_INSTALL_CPU_ONLY") == "1"
+    cpu_only = os.environ.get("ELI_INSTALL_CPU_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
     if prof == InstallProfile.ANDROID_HEADLESS:
         script = root / "scripts" / "install_android.sh"

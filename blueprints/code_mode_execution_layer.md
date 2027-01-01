@@ -24,7 +24,7 @@ writes a script and tests it in a separate process.
   attribute that starts with an underscore and no name that starts with two. Anything outside the list is refused before it
   runs, and the names that could escape are not there at run time either.
 - **Actions.** Only what a model may choose on its own (`llm_intent._catalogue`: 190 of the
-  executor's 245 actions); the executor's authority gate then checks each call as any other. The shell,
+  executor's 247 actions); the executor's authority gate then checks each call as any other. The shell,
   forgetting, plugin installs, ELI's own settings and confirmations need the person's own words, so
   a call to one raises `PermissionError` and the program stops there.
 - **Result.** What the program leaves in its result or prints comes back with the program itself, so

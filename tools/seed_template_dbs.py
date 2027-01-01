@@ -82,7 +82,7 @@ def _first_run(prefix: str) -> tuple[Path, list]:
 
     from eli.core.init_data import init_all_data
 
-    return staging, init_all_data(verbose=prefix.startswith("eli_db_seed"))
+    return staging, init_all_data(verbose=prefix.startswith("eli_db_seed"), templates=False)
 
 
 def tables_not_built(data: Path) -> dict[str, list[str]]:
