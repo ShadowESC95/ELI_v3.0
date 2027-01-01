@@ -1130,7 +1130,7 @@ flowchart TD
 
 ## 20. Add-ons: plugins & the community marketplace
 
-🟡 **Settings ▸ 🛒 Marketplace.** Plugins add abilities to ELI. Some ship with it;
+🟡 **Extensions ▸ 🛒 Browse.** Plugins add abilities to ELI. Some ship with it;
 others are written by **other people in the community**.
 
 ### The honest bit, first

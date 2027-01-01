@@ -118,7 +118,7 @@ Asking *"what can you do?"* lists the full surface.
 | **Vision & screen** | read your screen, describe images, read text in a picture, analyse PDFs/CSVs, ambient watching |
 | **Gaze (eye-tracking)** | enable/calibrate the webcam tracker, click where your eyes rest |
 | **Voice** | wake word (set your own), dictation, text-to-speech, learns your voice and tone |
-| **Files & notes** | create/read/list, notes, clipboard, summarise, **convert between formats**, undo what ELI changed on disk |
+| **Files & notes** | **find files by name, kind, folder, date or the words in them**, create/read/list, notes, clipboard, summarise, **convert between formats**, undo what ELI changed on disk |
 | **Generation (docs/code)** | grounded documents and reports from your own evidence, scripts, projects, fixes to a file |
 | **System status & info** | CPU/RAM/GPU status, time/date, weather, news digest, web search (network-gated) |
 | **ELI's world** | bring 3D models into ELI's rooms, make up a small game to play in ELI VR |
@@ -190,7 +190,8 @@ Open, close, focus, tile, minimise, or maximise applications and windows; switch
 system / audio / power / network settings; open URLs and your IDE. Application launch is backed by a
 live index of your machine's own executables — and if an app isn't installed, ELI offers to install
 it for you (with your system's own package manager, on your confirmation). It also controls volume, types
-text, and moves and clicks the mouse.
+text, moves and clicks the mouse, and writes
+an email from a sentence and opens it filled in, in your mail program or web mail, for you to send. ELI never sends it.
 
 ### Voice, hands-free
 Always-listening with a wake word **you can train** — and that hears you over background music. It
@@ -218,7 +219,7 @@ fast procedural renderer, or a diffusion model when one is set in Settings. The 
 (its kinds, colours and quality) is in **Creation Station**, sold on its own and in the ELI Suite.
 
 ### Documents and files
-Create, read, and list files and folders; summarise any file; analyse CSVs, PDFs (single or whole
+Find files by name, kind, folder, date or the words written in them; create, read, and list files and folders; summarise any file; analyse CSVs, PDFs (single or whole
 folders), and images. **Convert any document** to PDF, PDF-via-LuaLaTeX, `.docx`, `.odt`, `.rtf`,
 HTML, Markdown, `.tex`, EPUB, or `.txt` (pandoc + a LibreOffice fallback). Two standout tools:
 - **Report Builder** — drop in your sources (PDFs, data, code, notebooks) and ELI writes a full

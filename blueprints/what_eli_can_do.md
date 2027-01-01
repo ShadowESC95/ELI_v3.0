@@ -142,7 +142,8 @@ communication / media / network settings hubs; open your IDE (optionally at a
 file); open URLs and the browser. App-launch is backed by a live index of **your
 machine's executables** (thousands — indexed from your own system, so the exact
 count varies per machine) — and if an app isn't installed, ELI **offers to
-install it for you** (with your system's own package manager, on your confirmation).
+install it for you** (with your system's own package manager, on your confirmation). ELI also writes
+an email from a sentence and opens it filled in, in your mail program or web mail, for you to send; ELI never sends it.
 
 ### 🎯 Gaze control (webcam)
 Eye-tracking via MediaPipe with calibration and smoothing — *"open/click that"*
@@ -189,7 +190,8 @@ story, ELI recovers the topic from recent chat and fetches again.
 Switch it off and it's sealed at the network socket.
 
 ### 📁 Files & documents
-Create / read / list files and folders; summarise any file; analyse CSVs, PDFs
+Find files by name, kind, folder, date or the words written in them (*"which files
+mention the harbour project"*); create / read / list files and folders; summarise any file; analyse CSVs, PDFs
 (single or whole folders), and images. **Convert any document** to PDF, PDF via
 LuaLaTeX, .docx, .doc, .odt, .rtf, HTML, Markdown, .tex, EPUB or .txt — from the
 Files tab (pick a file → format → Convert) or by asking ("convert report.md to
@@ -371,7 +373,7 @@ them.
 If your hardware cannot train, the preflight says so and says why, instead of silently
 falling back to a run that takes days.
 
-### Community plugins (Settings ▸ 🛒 Marketplace)
+### Community plugins (Extensions ▸ 🛒 Browse)
 
 The **ELI Marketplace** is curated: every listing on it is read by the maintainer and signed, and ELI
 refuses one there that is not. You can add other registries too, which anyone can host; nobody reviews
