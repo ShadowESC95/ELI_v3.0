@@ -58,6 +58,9 @@ def test_nothing_is_opened_or_called_opened_where_there_is_no_screen(tmp_path, m
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    from eli.execution.executor_enhanced import execute
+    told = execute("OPEN_APP", {"name": "calculator"})
+    assert not told["ok"] and "without a screen" in told["content"], told
     assert not (pc.open_file("notes.md") or pc.open_url("https://example.org") or pc.open_app_uri("mailto:a@example.org"))
     assert not got.exists()
     monkeypatch.setenv("DISPLAY", ":99")

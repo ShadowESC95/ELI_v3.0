@@ -337,6 +337,7 @@ def only_programs(tmp_path, monkeypatch):
     browser or player of this machine can start."""
     def make(*, real=(), kept=()):
         progs = _Programs(tmp_path / "only-programs")
+        monkeypatch.setenv("DISPLAY", ":99")   # a desktop has a screen; only stand-ins can start on this one
         progs.bin.mkdir(parents=True)
         for name in real:
             found = shutil.which(name)

@@ -72,8 +72,7 @@ def _h_data_fabricator(a, args):
             msg = f"Opened editor: {editor}"
             return {"ok": True, "action": a, "path": str(out_path), "content": msg, "response": msg}
 
-        open_file(str(out_path))
-        msg = f"Opened file: {out_path}"
+        msg = f"Opened file: {out_path}" if open_file(str(out_path)) else f"Made {out_path}; nothing here opens it."
         return {"ok": True, "action": a, "path": str(out_path), "content": msg, "response": msg}
     except Exception as e:
         return _raised(a, e)

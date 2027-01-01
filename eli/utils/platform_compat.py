@@ -466,9 +466,9 @@ def browsers_installed() -> list[str]:
 def open_role(role: str, *paths: str) -> str | None:
     """Open the first installed app for `role` on this OS (APP_CANDIDATES_BY_PLATFORM: "mail", "music",
     "ide", "sound settings", ...), with `paths` when given (a file for an editor). Returns the candidate
-    opened, or None when nothing for the role is installed. A URI candidate goes to the OS's handler;
+    opened, or None when nothing for the role is installed or there is no screen. A URI candidate goes to the OS's handler;
     one with arguments ("gnome-control-center sound") runs as written; a macOS app opens with open -a."""
-    for cand in installed_for_role(role):
+    for cand in installed_for_role(role) if has_screen() else ():
         if _is_uri(cand):
             if not paths and open_app_uri(cand):
                 return cand

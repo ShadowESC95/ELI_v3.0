@@ -196,7 +196,7 @@ def _h_open_app(a, args):
     is here, what installs it."""
     from eli.execution.app_aliases import WEBSITE_ALIASES, role_of
     from eli.system.portable_app_control import open_app, resolve_app
-    from eli.utils.platform_compat import open_role, open_url
+    from eli.utils.platform_compat import has_screen, open_role, open_url
     args = args if isinstance(args, dict) else {}
     name = next((str(args[k]).strip() for k in _APP_NAME_KEYS if str(args.get(k) or "").strip()), "")
     if not name:
@@ -208,6 +208,9 @@ def _h_open_app(a, args):
     if sm is not None and not sm.is_app_allowed(name, role):
         msg = f"{name} is not one of the apps ELI may open here (ELI_ALLOWED_APPS)."
         return {"ok": False, "action": a, "error": "security_blocked", "blocked": True, "content": msg, "response": msg}
+    if not has_screen():
+        msg = f"ELI is running without a screen here, so {name} cannot be opened."
+        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
     target, file = resolve_app(name), str(args.get("file") or "").strip()
     if file:
         file, given = file_meant(file, folders=True), file
