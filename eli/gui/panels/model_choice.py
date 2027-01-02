@@ -29,6 +29,8 @@ def _ollama_names(host: str) -> list:
     try:
         client.set_active_host(host)
         return sorted(client.installed(host))
+    except ConnectionError:   # it is off, as it is for everyone who does not use it
+        return []
     except Exception:   # noqa: BLE001 - Ollama's set-up window says what is wrong
         log.debug("[OLLAMA] models not listed", exc_info=True)
         return []

@@ -73,9 +73,10 @@ def _proposal_counts(summary: Dict[str, Any]) -> Dict[str, int]:
 _released_looked_up = False
 
 
-def _maybe_check_self_upgrade(state: Dict[str, Any]) -> int:
-    """Schedule the update to a newer release, once for each release. Looked up once in a run of ELI: an update is taken
-    at a start. Returns attention items added (0 or 1). Never raises.
+def _maybe_check_self_upgrade(state: Dict[str, Any], *, by_itself: bool = True) -> int:
+    """Schedule the update to a newer release, once for each release; when ELI does not work `by_itself`, say in the chat
+    that there is one. Looked up once in a run of ELI, and only with Net on: an update is taken at a start. Returns
+    attention items added (0 or 1). Never raises.
 
     Only decides when to ask: SelfUpgrader and the `self_upgrade` task kind keep their own gates.
     """
@@ -91,6 +92,16 @@ def _maybe_check_self_upgrade(state: Dict[str, Any]) -> int:
         latest_tag = up._latest_tag()
         if latest_tag == state.get("release_scheduled") or _ver_tuple(latest_tag.lstrip("v")) <= _ver_tuple(local_v):
             return 0
+        if not by_itself:
+            filed = append_attention(kind="self_upgrade_available", about="release", news=latest_tag,
+                                     title=f"Newer ELI release available ({latest_tag} > {local_v})",
+                                     metadata={"local_version": local_v, "latest_tag": latest_tag})
+            if filed["suppressed"]:
+                return 0
+            from eli.planning.proactive_daemon import get_daemon
+            get_daemon().say(f"ELI {latest_tag.lstrip('v')} is out; this is {local_v}. Say \"upgrade yourself\" when you want it.",
+                             title="Update")
+            return 1
         from eli.runtime.scheduled_tasks import schedule_request
         res = schedule_request(
             f"Autonomous check: a newer ELI release ({latest_tag}) is available -- "
@@ -225,8 +236,7 @@ def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
                                  metadata={"counts": counts}, about=kind)
         attention_added += not filed["suppressed"]
 
-    if mode == "goal_driven":
-        attention_added += _maybe_check_self_upgrade(state)
+    attention_added += _maybe_check_self_upgrade(state, by_itself=mode == "goal_driven")
     attention_added += _maybe_check_lora_retrain(state, by_itself=mode == "goal_driven")
 
     out["proposal_summary"] = proposal_summary

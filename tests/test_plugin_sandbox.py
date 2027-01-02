@@ -215,22 +215,6 @@ def test_with_the_sandbox_running_a_declared_plugin_loads(plugin_tree, monkeypat
     assert sandbox.may_load(plugin_tree) == {"ok": True, "problem": ""}
 
 
-def test_the_boot_loader_is_held_to_the_same_gate(monkeypatch):
-    """eli.plugins.base.load_plugins imported every plugin folder in ELI's own tree with no check."""
-    import importlib
-    from eli.plugins import sandbox
-    from eli.plugins.base import base
-    imported = []
-    real_import = importlib.import_module
-    monkeypatch.setattr(base.importlib, "import_module", lambda name: imported.append(name) or real_import(name))
-    monkeypatch.setattr(base, "_plugins", None)
-    monkeypatch.setattr(sandbox, "may_load", lambda d: {"ok": d.name != "weather", "problem": "refused"})
-    base.load_plugins()
-    monkeypatch.setattr(base, "_plugins", None)
-    assert "eli.plugins.weather" not in imported, "the refused folder is never imported"
-    assert "eli.plugins.notes" in imported, "the others still are"
-
-
 HANDOFF_SRC = (
     "import threading, concurrent.futures, _thread\n"
     "def via_thread(p):\n"

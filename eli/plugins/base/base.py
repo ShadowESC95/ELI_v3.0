@@ -1,21 +1,12 @@
 """
-Base classes and loader for the ELI plugin system.
-Each plugin should define a class that inherits from `Plugin` and implement:
+The base class of ELI's plugins. Each plugin should define a class that inherits from `Plugin` and implement:
 - `name`: str – unique plugin identifier
 - `description`: str – human‑readable description
 - `actions`: dict – mapping from action name to handler method
 
-Plugins are automatically discovered in the `eli.plugins` package.
+eli.plugins.manager finds, checks and loads them.
 """
-
-import importlib
-import pkgutil
-import inspect
-from typing import Dict, Any, Callable, Optional
-
-
-from eli.utils.log import get_logger
-log = get_logger(__name__)
+from typing import Any, Callable, Dict
 
 class Plugin:
     """Base class for all ELI plugins."""
@@ -47,51 +38,3 @@ class Plugin:
             return {"ok": False, "error": f"Unknown action '{action}' for plugin {self.name}"}
         handler = self.actions[action].__get__(self, type(self))
         return handler(args)
-
-_plugins = None
-
-def load_plugins() -> Dict[str, Plugin]:
-    """Discover and instantiate all plugins in the eli.plugins package."""
-    global _plugins
-    if _plugins is not None:
-        return _plugins
-
-    plugins = {}
-    _seen_classes: set = set()
-    package = importlib.import_module("eli.plugins")
-    for finder, name, ispkg in pkgutil.iter_modules(package.__path__, package.__name__ + "."):
-        short = name.rsplit(".", 1)[-1]
-        if ispkg and short not in ("base", "registry"):
-            try:
-                from pathlib import Path
-                from eli.plugins.sandbox import may_load
-                gate = may_load(Path(getattr(finder, "path", "")) / short)
-            except Exception as exc:
-                gate = {"ok": False, "problem": f"its trust could not be checked ({exc})"}
-            if not gate["ok"]:
-                log.warning(f"[PLUGIN] not loading {short}: {gate['problem']}")
-                continue
-        try:
-            module = importlib.import_module(name)
-            for attr_name in dir(module):
-                attr = getattr(module, attr_name)
-                if inspect.isclass(attr) and issubclass(attr, Plugin) and attr is not Plugin:
-                    if id(attr) in _seen_classes:
-                        continue
-                    _seen_classes.add(id(attr))
-                    instance = attr()
-                    plugins[instance.name] = instance
-                    log.debug(f"[PLUGIN] Loaded: {instance.name} – {instance.description}")
-        except Exception as e:
-            log.debug(f"[PLUGIN] Failed to load {name}: {e}")
-    _plugins = plugins
-    return plugins
-
-def get_plugin(name: str) -> Optional[Plugin]:
-    """Get a plugin instance by name."""
-    return load_plugins().get(name)
-
-def register_all_plugins():
-    """Register all plugin actions with the capability registry."""
-    for plugin in load_plugins().values():
-        plugin.register({})

@@ -75,7 +75,8 @@ company serving it.** That isn't a slogan I put on a badge; it's the constraint 
 architectural decision in here has to answer to.
 
 - **Everything is local. Nothing phones home.** Offline isn't a setting you toggle —
-  `eli/core/netguard` enforces it at the socket layer, so the default is silence on the wire.
+  `eli/core/netguard` enforces it at the socket layer, so the default is silence on the wire. Turn Net on
+  and ELI asks GitHub once per start whether there is a newer ELI; the question carries nothing about you.
 - **Your model of *you* stays on your machine.** ELI learns your patterns and preferences and writes
   them to your disk, never a data centre.
 - **It improves for you, not for a vendor.** Self-training means ELI gets better at serving *you* —
@@ -684,7 +685,7 @@ supplement for your tier in [docs/eula/](docs/eula/).
 | **Payment** | One-time. No subscription |
 | **Updates** | Every 3.x release is included. ELI v4 will be a separate, paid upgrade |
 | **Tiers** | Personal (1 machine) · Pro (up to 3 machines, commercial use) · Enterprise (per order) — a 7-day trial runs first |
-| **Internet** | Not needed to keep using it — the key is checked on your machine, and nothing phones home |
+| **Internet** | Not needed to keep using it — the key is checked on your machine. With Net on, ELI asks GitHub once per start for a newer release, and sends nothing about you |
 | **Reinstall / new machine** | Allowed — re-activate with your key |
 | **Your data** | Yours. ELI never sends your conversations, memories or files anywhere |
 | **Modify** | For your own licensed machines; **no redistribution** |

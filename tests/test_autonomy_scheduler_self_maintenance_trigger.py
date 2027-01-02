@@ -1,4 +1,4 @@
-"""ELI decides by itself when to update and when to train (goal_driven mode only). The update and the training go
+"""ELI decides by itself when to update and when to train in goal_driven mode, and says so in the others. The update and the training go
 through the same scheduled task kinds, with the same gates, as when the owner asks for them."""
 import pytest
 
@@ -90,12 +90,12 @@ def test_where_the_examples_are_comes_from_the_trainers_own_plan():
     assert build_training_plan("eli_phi")["resolved_paths"]["dataset_path"].endswith("eli_phi.trainable.jsonl")
 
 
-def test_in_every_other_mode_new_examples_are_said_once_and_nothing_starts_or_goes_online(monkeypatch, tmp_path):
+def test_in_every_other_mode_new_examples_are_said_once_and_nothing_starts(monkeypatch, tmp_path):
     """Outside goal_driven nobody was ever told that there was something to train on."""
     from eli.execution.operator_policy import set_policy_mode
     from eli.planning import attention_queue
     asked = _scheduled(monkeypatch)
-    _patch_self_upgrader(monkeypatch, latest="v9.0.0")
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda: False)
     monkeypatch.setattr(sched, "append_attention", attention_queue.append_attention)
     examples = tmp_path / "mine.jsonl"
     examples.write_text('{"a": 1}\n')
@@ -106,10 +106,37 @@ def test_in_every_other_mode_new_examples_are_said_once_and_nothing_starts_or_go
     examples.write_text('{"a": 1}\n{"b": 2}\n')
     assert sched.scheduler_tick()["attention_added"] == 1, "there are more of them"
     told = attention_queue.standing()[-1]
-    assert told["kind"] == "lora_ready" and "'mine'" in told["title"] and asked == [] and not sched._released_looked_up
+    assert told["kind"] == "lora_ready" and "'mine'" in told["title"] and asked == []
     set_policy_mode("goal_driven")
     sched._maybe_check_lora_retrain(sched.load_scheduler_state())
     assert [kind for kind, _ in asked] == ["lora"], "what was only said is still to be trained"
+
+
+def test_in_every_other_mode_a_new_release_is_said_in_the_chat_once_and_only_with_net_on(monkeypatch):
+    """Whoever did not set ELI to work through goals was never told of a newer ELI."""
+    from eli.execution.operator_policy import set_policy_mode
+    from eli.planning import attention_queue
+    from eli.planning.proactive_daemon import get_daemon
+    asked, heard = _scheduled(monkeypatch), get_daemon().suggestion_queue
+    monkeypatch.setattr(sched, "append_attention", attention_queue.append_attention)
+    monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda state, by_itself: 0)
+    set_policy_mode("proposal_only")
+    attention_queue.no_longer("release")
+
+    def started(latest, net=True):
+        while not heard.empty():
+            heard.get()
+        _patch_self_upgrader(monkeypatch, local="2.4.48", latest=latest)
+        monkeypatch.setattr("eli.core.config.network_allowed", lambda: net)
+        monkeypatch.setattr(sched, "_released_looked_up", False)
+        sched.scheduler_tick()
+        return [heard.get()[1]["suggestion"] for _ in range(heard.qsize())]
+    assert started("v2.4.50", net=False) == [] and not sched._released_looked_up
+    said = started("v2.4.50")
+    assert len(said) == 1 and "2.4.50" in said[0] and "2.4.48" in said[0] and "upgrade yourself" in said[0]
+    assert started("v2.4.50") == [], "said already"
+    assert started("v2.4.48") == [], "this is the newest"
+    assert len(started("v2.4.51")) == 1 and asked == [], "nothing is installed unasked"
 
 
 def test_scheduler_tick_checks_self_maintenance_in_goal_driven_mode(monkeypatch, tmp_path):

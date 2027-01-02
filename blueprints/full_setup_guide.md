@@ -282,7 +282,8 @@ These are the promises the software makes, in plain terms:
   files: `~/.local/share/ELI_v3` on Linux, `~/Library/Application Support/ELI_v3` on a Mac,
   `%LOCALAPPDATA%\ELI_v3` on Windows, and `artifacts/` in ELI's folder when installed from source. Delete them any time; ELI simply starts
   fresh.
-- **No account, no telemetry.** Nothing phones home. There's nothing to phone home *to*.
+- **No account, no telemetry.** Nothing phones home. With Net on, ELI asks GitHub
+  once per start whether there is a newer release, and the question carries nothing about you.
 - **One honest caveat:** ELI can run commands and read files on your computer — that's
   its job as an assistant. Its safety rails are good but not a prison; treat it like a
   capable tool you're in charge of, not a sandboxed toy. The details live in

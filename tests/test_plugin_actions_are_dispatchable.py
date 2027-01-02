@@ -7,9 +7,7 @@ to disk, enabled and imported — and then nothing could invoke it:
   * `Plugin.register()` published actions into `capability_registry`, but that is a
     CATALOGUE. `list_capabilities` backs the docs and compatibility surfaces;
     nothing ever looked a `handler` back up and called it.
-  * Registration was driven by `base.load_plugins()`, which enumerates the
-    `eli.plugins` **source package** — so a plugin installed into the user's
-    plugins directory was never among the ones registered in the first place.
+  * Registration went over ELI's own source package, never the user's plugins directory.
   * And registration ran once at engine start, so nothing installed mid-session
     could work before a restart.
 
