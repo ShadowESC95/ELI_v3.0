@@ -35,6 +35,7 @@ local MEANING = {
 local function is_decorative(cp)
   return (cp >= 0x1F300 and cp <= 0x1FAFF)   -- pictographs, symbols, extended-A
       or (cp >= 0x2600  and cp <= 0x27BF)    -- misc symbols + dingbats
+      or (cp >= 0x23E9  and cp <= 0x23FA)    -- clocks and player buttons
       or (cp >= 0x1F000 and cp <= 0x1F0FF)
       or cp == 0xFE0F                        -- variation selector-16
       or cp == 0xFE0E
