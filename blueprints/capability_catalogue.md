@@ -324,7 +324,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Orchestration & agents
 | Module | LOC | Role |
 |---|---|---|
-| `agent_bus.py` | 3445 | 15 specialist agents on a dependency DAG (topological layers) + calibrated weight-free confidence aggregation + per-action agent selection. |
+| `agent_bus.py` | 3446 | 15 specialist agents on a dependency DAG (topological layers) + calibrated weight-free confidence aggregation + per-action agent selection. |
 | `orchestrator.py` | 1313 | Gradient 12-stage pipeline (all CHAT modes): planner → `retrieve_for_turn()` → `dispatch_specialists()` → heuristic rerank → context assembly. Composes the specialist bus. |
 | `learning_coordinator.py` | 88 | S12 `finalize_turn()` — store assistant turn, publish meta, `_learn_from_result()`. |
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
@@ -376,7 +376,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `kernel/` (the engine + boot) — 14.8k lines
 | Module | LOC | Role |
 |---|---|---|
-| `engine.py` | 5241 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
+| `engine.py` | 5242 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
 | `world_model.py` | 267 | Symbolic self-model: Identity/Runtime/Memory/Goal/Capability states + snapshot/merge. |
 | `pipeline_trace.py` | 67 | Canonical S01–S12 stage names and `log_pipeline_stage()` observability. |
 | `state.py` | 302 | User/runtime state + profile (active user id, name, profile text). |
@@ -484,7 +484,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `building.py`, `composer.py`, `games.py`, `urges.py`, `embodiment.py` | ~3400 | ELI's hand on its world: `building.apply` checks, records and applies edits through the policy and ledger (shapes by name, parts, props, paintings, the own room's sky and ground, a `note` pinned as a thought); `composer.compose` turns a sentence or a moment of ELI's own into edits by a grammar-held model call, with what was plainly said held to; `games` sets a game at once by rules and the record (six kinds, the range with its six arms and rings), ELI's words following from the model in the background, and keeps each result (hits, shots, each arm's part) as a moment; `urges` keeps the moments of ELI's own life (events and its thoughts) and acts on the one it is most curious about as a figure; `embodiment` keeps the live scene a body reports (room, where the user stands and looks, the record in their hand with what is on record behind it) for the prompt. |
 | `spatial_feed.py`, `shown.py` | 1616 | The world feed ELI VR reads (`/v1/world/*`): rooms, ELI's things, its log and what is on its mind. `shown.items` puts ELI's records in its rooms: memories (Memory Archive), goals (Upgrade Bay), beliefs (Evidence Wall), disagreements (Anomaly Room), and what ELI did for the user, read from the evidence ledger (only what worked, only the owner's): what it found (`found`: search, news, weather) on the Evidence Wall, what it wrote (`written`) in the Workshop, what it is playing (`playing`) in the Core Room, and the pictures it took or looked at (`seen`, served only by their ledger row at `/v1/world/picture/<row>`), each with its `lines`; ELI's thoughts as sheets (`thought`, the newest six of each room, with the thought, decision, chance, outcome and when); `coming_up` carries the owner's agenda for the next day and a half. `POST /v1/world/body` takes the real things the body can draw, which ELI places by id (`building.PROP`, with `turn`), and ELI may paint (`painting` with `art`). What ELI did for the user and the turn of the day are moments ELI may act on (`urges`). |
 
-## `gui/` (PySide6 desktop) — 25.3k lines
+## `gui/` (PySide6 desktop) — 25.2k lines
 | Module | LOC | Role |
 |---|---|---|
 | `main_window/` | package | Main window (`window.py` plus the `_mixins/`): the top-level tabs + adapters (CentralMemory/LocalModel/Ollama/Executor bridges), chat, drag-drop, reasoning-mode auto-select, all toggles. |
@@ -520,7 +520,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `command_splitter.py` | 515 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
 | `conversation_thread.py` | 263 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
 | `desktop_launchers.py` | 772 | Redistribution-safe desktop / Start Menu launchers. |
-| `device_drivers.py` | 1056 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
+| `device_drivers.py` | 1060 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
 | `device_names.py` | 222 | User-chosen device names — stable keys for voice control across hardware/OS. |
 | `device_server.py` | 1401 | ELI's own device server — original, MQTT-first. No Home Assistant. |
 | `eval_review.py` | 100 | Eval + LLM-judge board, in the shape Coding ▸ Test and review ELI renders. |
@@ -562,7 +562,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `live_reads.py` | 113 | What ELI can read about the present in a moment, read for the turn that is about it. |
 | `memory_audit.py` | 166 | User-visible memory audit: why ELI believed something. |
 | `orchestrator_audit_ledger.py` | 298 | Tamper-evident audit chain for the orchestrator pipeline (metadata only). |
-| `package_bootstrap.py` | 82 | Best-effort pip bootstrap for optional runtime and test packages. |
+| `package_bootstrap.py` | 98 | Best-effort pip bootstrap for optional runtime and test packages. |
 | `rich_document.py` | 441 | Markdown with LaTeX maths, typeset without a TeX installation. |
 | `task_admin.py` | 136 | Headless list/cancel/reschedule for scheduled background tasks. |
 | `version_record.py` | 107 | Which ELI this is and which it was: the running version, when it was installed, and the versions recorded before it. |
@@ -623,12 +623,12 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `command_sequence_log.py` | 106 | MULTI_COMMAND's durable per-step log — crash-survival and skip-already-done on resubmit. |
 | `effectors/system_helpers.py` | 152 | Cross-platform system helpers shared by executor and effectors (v3). |
 | `execution_planner.py` | 85 | Builds `RouteDecision` and the typed `ExecutionPlan`/`PlanStep` artifacts — `.agent_profile` (agent-name filter) is the only field anything reads; `.steps` is never executed, only rendered as decorative text by `EXECUTE_GOAL`. |
-| `executor_enhanced.py` | 4255 | The flat `if a == "ACTION":` dispatch every routed action runs through. |
+| `executor_enhanced.py` | 4256 | The flat `if a == "ACTION":` dispatch every routed action runs through. |
 | `media_runtime.py` | 244 | Media runtime control for ELI. |
 | `operator_actions.py` | 94 | Valid states and helpers for operator (proposal) actions: pending, approved, rejected, blocked, pending_confirmation. |
 | `operator_policy.py` | 60 | The valid operator policy modes: `proposal_only`, `operator_supervised`, `goal_driven`, `observe_only`. Only `observe_only` (silences the autonomy loop) and `goal_driven` (elevated + self-upgrade scheduling) have distinct behavior — `proposal_only`/`operator_supervised` are currently identical code paths. |
 | `portable_intent_contract.py` | 286 | Portable intent rules; hard-blocks document, code and analysis prompts from `PLAY_MEDIA`. The one reading of an "open ..." target that is a website (`web_open_target`) and of the window a command names (`window_target`). |
-| `route_contracts.py` | 587 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`), whether a sentence tells ELI to do what was matched in it (`fits`) and whether the action can act on what it was given (`cannot_take`). |
+| `route_contracts.py` | 591 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`), whether a sentence tells ELI to do what was matched in it (`fits`) and whether the action can act on what it was given (`cannot_take`). |
 | `router_enhanced.py` | 11 | Where a message is read into an action: `route(text)`. How it is read is in `routing/`: the whole message (`whole_message.py`), the order one command is read in (`reading_order.py`), the command parser (`command_parser.py`), then a reader for each kind of thing. |
 | `shell_gate.py` | 1020 | Centralised shell-command safety gate, and the class of a command: reads, undoable, confirm, refused. |
 | `effectors/ai_mode.py` | 35 | `SET_AI_MODE` (reasoning-mode selection). |
@@ -648,7 +648,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/mcp_tools.py` | 98 | `MCP_STATUS`, `MCP_TOOLS`, `MCP_CALL`. |
 | `effectors/media.py` | 1145 | Spotify, YouTube through mpv, MPRIS transport and audio ducking. |
 | `effectors/memory_ops.py` | 444 | The store, recall, forget and profile actions over the one `Memory`. |
-| `effectors/misc.py` | 208 | `CHECK_CHRONAL_ALIGNMENT`, `DATA_FABRICATOR`, `SHOW_DIFF`. |
+| `effectors/misc.py` | 207 | `CHECK_CHRONAL_ALIGNMENT`, `DATA_FABRICATOR`, `SHOW_DIFF`. |
 | `effectors/notes.py` | 114 | `LIST_NOTES`, `NEW_NOTE`, `SEARCH_NOTES`, and the folder `WRITE_NOTE` writes into. |
 | `effectors/persona_lock.py` | 53 | Lock the model/persona, refresh, status. |
 | `effectors/plugins.py` | 345 | Plugin install/uninstall/enable/disable/list/search/status. |
@@ -660,7 +660,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/smart_home.py` | 95 | `SMART_HOME` (ELI's own MQTT device server and the Bluetooth verbs). |
 | `effectors/status_reports.py` | 281 | Self-contained diagnostic and status actions. |
 | `effectors/system_intel.py` | 89 | What a GPU reading means, as facts (`gpu_use_facts`). |
-| `effectors/system_open.py` | 300 | Opening settings panels, the browser, the file manager, the media hub. |
+| `effectors/system_open.py` | 303 | Opening settings panels, the browser, the file manager, the media hub. |
 | `effectors/thinking.py` | 46 | `WORK_OUT`: a step of ELI's own work that is thought and nothing else. |
 | `effectors/timers.py` | 86 | `SET_ALARM`, `SET_TIMER`. |
 | `effectors/tts_speech.py` | 28 | `SPEAK`, replying where the words were played or why not; speech itself is `perception/tts_router.py`'s. |
@@ -906,7 +906,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `labs/workspaces_tab.py` | 409 | Workspaces tab. |
 | `license_dialog.py` | 292 | Licence activation and purchase dialogs. |
 | `main_window/_common.py` | 145 | Shared imports, constants and helpers of the main window. |
-| `main_window/_mixins/chrome_io.py` | 1815 | `ChromeIoMixin`: window chrome, input and output. |
+| `main_window/_mixins/chrome_io.py` | 1777 | `ChromeIoMixin`: window chrome, input and output. |
 | `main_window/_mixins/conversation.py` | 1479 | `ConversationMixin`: sending a message, the reply, and the media controls that run without a model. |
 | `main_window/_mixins/features.py` | 735 | `FeaturesMixin`: feature toggles and their handlers. |
 | `main_window/_mixins/image.py` | 85 | `ImageMixin`: image generation and attachments. |
@@ -975,7 +975,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `stages/persona_text.py` | 181 | Persona and identity text preparation. |
 | `stages/prompt_assembly.py` | 1716 | Prompt, evidence and persona-brief assembly. |
 | `stages/reasoning_modes.py` | 810 | Engine stage — reasoning modes. |
-| `stages/retrieval.py` | 614 | Engine stage — retrieval. |
+| `stages/retrieval.py` | 592 | Engine stage — retrieval. |
 
 ## `licensing/`
 | Module | Lines | Role |
@@ -1010,7 +1010,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `chooser.py` | 150 | At start-up, when bundles are installed: open ELI v3, or one of them, in its place. |
 | `core_server.py` | 119 | ELI's local server, for a bundle that reaches the core over it. |
 | `shared_memory.py` | 219 | What ELI's other applications share with ELI: one database for each, beside ELI's own memory. |
-| `work.py` | 182 | The work an add-on does when ELI asks it, one way for every add-on. |
+| `work.py` | 188 | The work an add-on does when ELI asks it, one way for every add-on. |
 
 ## `tools/`
 | Module | Lines | Role |

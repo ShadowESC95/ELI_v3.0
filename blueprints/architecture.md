@@ -11,7 +11,7 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,976 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
+> **215,951 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
 > 248 capabilities in `capability_manifest.json`, 217 of them routable and 247 in the
 > executor's supported list.
 
@@ -37,11 +37,11 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 35,954 | 103 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,675 | 101 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (231 of the 247 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 25,258 | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
-| `eli/cognition` | 26,747 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
-| `eli/kernel` | 14,835 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
+| `eli/runtime` | 35,974 | 103 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,682 | 101 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (231 of the 247 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 25,220 | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
+| `eli/cognition` | 26,748 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/kernel` | 14,814 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,711 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
 | `eli/perception` | 14,948 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
 | `eli/memory` | 10,741 | 14 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
@@ -56,7 +56,7 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 | `eli/utils` | 2,810 | 7 | Logging, platform compatibility |
 | `eli/setup` | 1,221 | 8 | The setup window and the terminal installer |
 | `eli/system` | 2,188 | 5 | Portable app control, process guard |
-| `eli/bundles` | 5 | 1194 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
+| `eli/bundles` | 5 | 1200 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
 | `eli/body` | 3 | 911 | The body map: ELI's own code (`source.py`) and the machine it runs on (`machine.py`), kept in `body.sqlite3` |
 | `eli/onboarding` | 2 | 676 | Onboarding interview |
 | `eli/contracts` | 2 | 176 | Typed runtime-status contracts |
@@ -64,10 +64,10 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 | `eli/cli`, top level | 386 | 4 | Headless REPL, package entry |
 | **total** | **216,162** | **663** | |
 
-The largest files: `eli/kernel/engine.py` (5,241 lines, plus 8,057 lines in the
-`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,255:
+The largest files: `eli/kernel/engine.py` (5,242 lines, plus 8,025 lines in the
+`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,256:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,801), `eli/memory/memory.py` (4,610), `eli/cognition/agent_bus.py` (3,445),
+`api/server.py` (5,801), `eli/memory/memory.py` (4,610), `eli/cognition/agent_bus.py` (3,446),
 `eli/cognition/gguf_inference.py` (3,459), `eli/core/hardware_profile.py` (2,930),
 `eli/gui/labs/report_tab.py` (3,084) and `eli/perception/audio_stt.py` (2,829).
 
@@ -610,8 +610,8 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 ## 20. Known seams and weak points
 
-1. **Large files.** The engine (5,247 lines and 8,057 in its stage mixins), `memory.py` (4,612) and
-   `executor_enhanced.py` (4,255) are the largest; what the executor still answers itself is a ladder of
+1. **Large files.** The engine (5,242 lines and 8,025 in its stage mixins), `memory.py` (4,612) and
+   `executor_enhanced.py` (4,256) are the largest; what the executor still answers itself is a ladder of
    actions, where a change to one can touch another.
 2. **Internal state → spoken output.** The recurring failure class. The grounding gate and
    escalation defend it; they do not close it on the plain CHAT path.

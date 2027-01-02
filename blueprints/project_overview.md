@@ -34,12 +34,12 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,976 lines across 684 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
-an embedded dashboard) and **648 test files** under `tests/`.
+**215,951 lines across 684 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
+an embedded dashboard) and **649 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 25.3k | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `gui/` | 25.2k | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
 | `execution/` | 23.7k | 101 | `routing/` reads a message, `effectors/` carry the actions out |
 | `runtime/` | 36.0k | 103 | grounding, evidence, introspection, surfaces, daemons |
 | `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
@@ -105,7 +105,7 @@ an embedded dashboard) and **648 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 648 test files; the structural tests catch broken
+5. **A large safety net.** 649 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)

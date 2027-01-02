@@ -75,7 +75,7 @@ follow-up, a summary, reactions not read yet) is taken up again.
 
 ## 5. How ELI is tested
 
-**The code:** **648 pytest files** — routing patterns, contracts, executor gates, memory, kernel,
+**The code:** **649 pytest files** — routing patterns, contracts, executor gates, memory, kernel,
 perception/voice, packaging. About 23 minutes for the full run; run on every change. A test checks what the code
 does: none only checks that a module imports or a name exists (`tests/test_00_imports.py` is the one import list),
 and none skips because one of ELI's own modules failed to import. About 210 tests read a file's text for a string:

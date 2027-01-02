@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               215,976 LOC · 684 files · desktop GUI + web app server               ║
+║               215,951 LOC · 684 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (215,976 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (215,951 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -205,7 +205,7 @@ eli/  (215,976 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── hardware_profile.py · startup_hardware_optimizer.py · load_plan.py
 │   ├── model_download.py
 │
-├── gui/               25.3k ─── PySide6 desktop
+├── gui/               25.2k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
 │   └── panels/  (startup.py · model_choice.py · load_fit.py: the start-up window; hardware_dock.py)
 │

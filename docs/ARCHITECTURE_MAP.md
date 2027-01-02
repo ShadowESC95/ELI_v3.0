@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,976 lines** · **684 modules** |
+| `eli/` Python | **215,951 lines** · **684 modules** |
 | `api/server.py` | **5,801 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
@@ -25,11 +25,11 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 103 | 35,954 | grounding, evidence, devices |
-| `eli/execution/` | 101 | 23,675 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 73 | 25,258 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,747 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 14,835 | engine + **`stages/`** + pipeline_trace |
+| `eli/runtime/` | 103 | 35,974 | grounding, evidence, devices |
+| `eli/execution/` | 101 | 23,682 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 73 | 25,220 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,748 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 14,814 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,948 | STT, TTS, vision, gaze |
 | `eli/core/` | 39 | 13,711 | config, netguard, paths, load plan |
 | `eli/memory/` | 14 | 10,741 | memory.py + **retrieval.py**, claims, document index |
@@ -44,7 +44,7 @@
 | `eli/utils/` | 7 | 2,810 | platform compatibility |
 | `eli/system/` | 5 | 2,188 | opening and controlling programs, named files |
 | `eli/setup/` | 8 | 1,221 | the setup window and the terminal installer |
-| `eli/bundles/` | 5 | 1194 | ELI's other products, found and opened |
+| `eli/bundles/` | 5 | 1200 | ELI's other products, found and opened |
 | `eli/body/` | 3 | 911 | the body map: ELI's own code and the machine |
 | `eli/onboarding/` | 2 | 676 | the first questions to a new user |
 | `eli/contracts/` | 2 | 176 | typed runtime status |
@@ -53,11 +53,11 @@
 Largest single modules:
 
 ```
- 5,241  eli/kernel/engine.py
- 4,255  eli/execution/executor_enhanced.py
+ 5,242  eli/kernel/engine.py
+ 4,256  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
  4,610  eli/memory/memory.py
- 3,445  eli/cognition/agent_bus.py
+ 3,446  eli/cognition/agent_bus.py
  3,459  eli/cognition/gguf_inference.py
 ```
 
