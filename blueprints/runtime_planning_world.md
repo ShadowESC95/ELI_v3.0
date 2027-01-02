@@ -30,7 +30,7 @@ Background cognition + goal/queue machinery:
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.
 - `autonomy_scheduler.py` — one tick: the goals that fell due are asked about or worked on, what waits for the
-  owner is filed for attention, and in `goal_driven` mode ELI decides whether to update or train itself. No
+  owner is filed for attention, and in `goal_driven` mode ELI decides whether to update or train itself; in the others new training examples are only filed for attention, and no release is looked up. No
   clock drives it. The daemon ticks after the owner's turns, in the pause that follows, and when a goal falls due
   (`goal_store.next_due`). A newer release is looked up once in a run of ELI and scheduled once for each release.
   Training is scheduled when a target has reviewed examples it was not trained on yet, told by a hash of its

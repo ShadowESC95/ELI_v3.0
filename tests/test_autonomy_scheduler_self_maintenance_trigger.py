@@ -90,22 +90,26 @@ def test_where_the_examples_are_comes_from_the_trainers_own_plan():
     assert build_training_plan("eli_phi")["resolved_paths"]["dataset_path"].endswith("eli_phi.trainable.jsonl")
 
 
-def test_scheduler_tick_only_triggers_self_maintenance_in_goal_driven_mode(monkeypatch, tmp_path):
-    """The whole point: every other policy mode must behave exactly as before
-    -- pull-only, zero autonomous self_upgrade/lora scheduling."""
-    monkeypatch.setattr(sched, "load_policy", lambda: {"mode": "proposal_only"})
-    monkeypatch.setattr(sched, "safe_proposal_summary", lambda: {})
-    monkeypatch.setattr(sched, "safe_goal_summary", lambda: {})
-
-    calls = []
-    monkeypatch.setattr(sched, "_maybe_check_self_upgrade", lambda *a, **k: calls.append("upgrade") or 0)
-    monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda *a, **k: calls.append("lora") or 0)
-
-    import eli.planning.goal_tick as gt
-    monkeypatch.setattr(gt, "governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
-
-    sched.scheduler_tick(now=1_000_000.0)
-    assert calls == []
+def test_in_every_other_mode_new_examples_are_said_once_and_nothing_starts_or_goes_online(monkeypatch, tmp_path):
+    """Outside goal_driven nobody was ever told that there was something to train on."""
+    from eli.execution.operator_policy import set_policy_mode
+    from eli.planning import attention_queue
+    asked = _scheduled(monkeypatch)
+    _patch_self_upgrader(monkeypatch, latest="v9.0.0")
+    monkeypatch.setattr(sched, "append_attention", attention_queue.append_attention)
+    examples = tmp_path / "mine.jsonl"
+    examples.write_text('{"a": 1}\n')
+    report = {"target": "mine", "can_train": True, "guard_plan": {"resolved_paths": {"dataset_path": str(examples)}}}
+    monkeypatch.setattr("eli.learning.training_preflight.preflight_all", lambda: {"reports": [report]})
+    set_policy_mode("proposal_only")
+    assert [sched.scheduler_tick()["attention_added"] for _ in range(2)] == [1, 0]
+    examples.write_text('{"a": 1}\n{"b": 2}\n')
+    assert sched.scheduler_tick()["attention_added"] == 1, "there are more of them"
+    told = attention_queue.standing()[-1]
+    assert told["kind"] == "lora_ready" and "'mine'" in told["title"] and asked == [] and not sched._released_looked_up
+    set_policy_mode("goal_driven")
+    sched._maybe_check_lora_retrain(sched.load_scheduler_state())
+    assert [kind for kind, _ in asked] == ["lora"], "what was only said is still to be trained"
 
 
 def test_scheduler_tick_checks_self_maintenance_in_goal_driven_mode(monkeypatch, tmp_path):

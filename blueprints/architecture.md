@@ -11,7 +11,7 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,936 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
+> **215,948 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
 > 248 capabilities in `capability_manifest.json`, 217 of them routable and 247 in the
 > executor's supported list.
 
@@ -48,10 +48,10 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 | `eli/world` | 7,950 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
 | `eli/plugins` | 6,116 | 33 | Plugin manager, marketplace client, bundled plugins |
 | `eli/tools` | 5,937 | 25 | Image engine, news, capability registry, document tools |
-| `eli/planning` | 5,617 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
+| `eli/planning` | 5,622 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,463 | 12 | LoRA self-training pipeline |
 | `eli/integrations` | 4,037 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
-| `eli/coding` | 2,622 | 16 | `CodeAgent`: plan → search → verify → repair |
+| `eli/coding` | 2,629 | 16 | `CodeAgent`: plan → search → verify → repair |
 | `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
 | `eli/utils` | 2,810 | 7 | Logging, platform compatibility |
 | `eli/setup` | 1,221 | 8 | The setup window and the terminal installer |

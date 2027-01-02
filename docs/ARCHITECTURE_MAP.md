@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,936 lines** · **684 modules** |
+| `eli/` Python | **215,948 lines** · **684 modules** |
 | `api/server.py` | **5,801 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
@@ -36,11 +36,11 @@
 | `eli/world/` | 36 | 7,950 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,116 | bundled plugins |
 | `eli/tools/` | 25 | 5,937 | image engine, registry |
-| `eli/planning/` | 24 | 5,617 | proactive, habits |
+| `eli/planning/` | 24 | 5,622 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,463 | LoRA pipeline |
 | `eli/integrations/` | 18 | 4,037 | Ollama, MCP, media |
-| `eli/coding/` | 16 | 2,622 | CodeAgent |
+| `eli/coding/` | 16 | 2,629 | CodeAgent |
 | `eli/utils/` | 7 | 2,810 | platform compatibility |
 | `eli/system/` | 5 | 2,188 | opening and controlling programs, named files |
 | `eli/setup/` | 8 | 1,221 | the setup window and the terminal installer |

@@ -119,10 +119,10 @@ def _examples_for(report: Dict[str, Any]) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _maybe_check_lora_retrain(state: Dict[str, Any]) -> int:
-    """Schedule a LoRA training pass for a target that can train and has examples it was not trained on yet. Like
-    _maybe_check_self_upgrade it only decides when: the training runs through the scheduled `lora` task kind and its
-    own preflight. That a target can train says nothing of its examples: it was trained every week on the same ones."""
+def _maybe_check_lora_retrain(state: Dict[str, Any], *, by_itself: bool = True) -> int:
+    """Schedule a LoRA training pass for a target that can train and has examples it was not trained on yet; when ELI
+    does not work `by_itself`, say once that there are such examples. Like _maybe_check_self_upgrade it only decides
+    when: the training runs through the scheduled `lora` task kind and its own preflight."""
     try:
         from eli.learning.training_preflight import preflight_all
         trained = state.setdefault("examples_scheduled", {})
@@ -131,6 +131,11 @@ def _maybe_check_lora_retrain(state: Dict[str, Any]) -> int:
         if not ready:
             return 0
         target, mark = ready[0]
+        if not by_itself:
+            filed = append_attention(
+                kind="lora_ready", title=f"New examples to train '{target}' on: say \"train a lora overnight\" to use them",
+                metadata={"target": target, "ready_targets": [t for t, _ in ready]}, about=f"training:{target}", news=mark)
+            return int(not filed["suppressed"])
         from eli.runtime.scheduled_tasks import schedule_request
         res = schedule_request(
             f"Autonomous check: {target} is ready for LoRA training -- run it.",
@@ -222,7 +227,7 @@ def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
 
     if mode == "goal_driven":
         attention_added += _maybe_check_self_upgrade(state)
-        attention_added += _maybe_check_lora_retrain(state)
+    attention_added += _maybe_check_lora_retrain(state, by_itself=mode == "goal_driven")
 
     out["proposal_summary"] = proposal_summary
     out["goal_summary"] = safe_goal_summary()

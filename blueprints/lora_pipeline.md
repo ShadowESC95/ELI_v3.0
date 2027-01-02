@@ -40,6 +40,7 @@ an explicit adapter setting first, and PEFT's `"all-linear"` when none is recogn
   `run_pipeline(execute=True)` unattended on the target chosen the same way, for N steps (50 when the
   request names none, at most 2000). In the `goal_driven` operator mode the autonomy scheduler queues this
   job itself for a declared target that passes preflight and has examples it was not trained on yet, and names it in the job.
+  In the other modes it files that there are such examples, once for each set, and starts nothing.
 - **Labs ▸ 🎓 Training**: four steps, Hardware → Target → Data → Train, with live step and loss on a worker
   thread, a dry-run readiness check, and cancel. See `gui.md`.
 

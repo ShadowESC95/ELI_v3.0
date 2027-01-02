@@ -434,7 +434,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | Module | LOC | Role |
 |---|---|---|
 | `proactive_daemon.py` | 1225 | Background 10-min loop: pattern/code analysis, habit detect+offer, morning report, error tracking. |
-| `autonomy_scheduler.py` | 252 | One policy-gated tick: due goals, what waits for the owner, and in `goal_driven` mode updates and training. |
+| `autonomy_scheduler.py` | 257 | One policy-gated tick: due goals, what waits for the owner, new training examples, and in `goal_driven` mode updates and training. |
 | `habits.py` | 282 | Habit detection (timestamp→HH:MM clustering), offer/pending state, disabled-by-default. |
 | `routine_stats.py` | 120 | Circular clustering, routine shift and lapse detection. |
 | `habits_scheduler.py` | 195 | Fires active habits at their time (self-heals legacy rows, once-per-minute dedupe). |
@@ -444,13 +444,13 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `coding/` (the frontier coder) — 2.6k lines
 | Module | LOC | Role |
 |---|---|---|
-| `agent.py` | 251 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
+| `agent.py` | 254 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
 | `watch.py` | 69 | A person following the coding agent: its stages, its code as it is written, their Stop. |
 | `talk.py` | 68 | Talking about a piece of code: what the model is asked, its answer told apart into words and code. |
 | `bug_memory.py` | 328 | Bug classification + (signature→fix) long-term SQLite memory w/ fuzzy recall. |
 | `verification.py` | 377 | Gate ladder (syntax→exec→tests) + weighted scoring + test synthesis. |
 | `sandbox.py` | 301 | Bounded isolated execution (scrubbed env, CPU limit, timeout). |
-| `search.py` | 189 | UCB1 tree search over a temperature-ladder beam. |
+| `search.py` | 193 | UCB1 tree search over a temperature-ladder beam. |
 | `plan_graph.py` | 163 | Subtask DAG decompose + topological solve + compose. |
 | `planner.py`, `cost.py` | ~230 | Planner/implementer split; cost → foreground/background decision. |
 
