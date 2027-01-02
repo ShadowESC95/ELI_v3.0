@@ -1402,19 +1402,6 @@ flowchart TD
     MEM -->|indexes text| F[[FTS5 full-text<br/>memories + turns + KG]]
     MEM -->|entities/relations| KG[[Knowledge graph<br/>subject - predicate - object]]
 
-    Q([Recall request<br/>from pipeline stages 5-7]) --> RC[recall_memory<br/>hybrid retriever]
-    V --> RC
-    F --> RC
-    RC --> S1[1 · FAISS vector search]
-    RC --> S3[1 · FTS5 keyword search]
-    S1 --> S2[2 · Both rankings combined]
-    S3 --> S2
-    S2 --> S4[3 · Noise filter<br/>drop ELI's own insights, reflections<br/>and session summaries]
-    S4 --> S5[4 · Ordered by importance and by how<br/>readily each comes to mind]
-    S5 --> CTX([Grounded context handed to the prompt])
-    KG -.->|context_for_prompt| CTX
-    I7 -.->|read fresh every turn| CTX
-
     subgraph MECH[UPKEEP MECHANISMS]
       direction LR
       M1[Weight decay<br/>fades by AGE, half-life stretched by importance]
@@ -1422,6 +1409,24 @@ flowchart TD
       M3[recall_log<br/>records what was recalled]
     end
     M1 -.-> D1
+```
+
+And how a memory is found again when you ask something:
+
+```mermaid
+flowchart TD
+    Q([Recall request<br/>from pipeline stages 5-7]) --> RC[recall_memory<br/>hybrid retriever]
+    V[[FAISS vector index]] --> S1
+    F[[FTS5 full-text]] --> S3
+    RC --> S1[1 · FAISS vector search]
+    RC --> S3[1 · FTS5 keyword search]
+    S1 --> S2[2 · Both rankings combined]
+    S3 --> S2
+    S2 --> S4[3 · Noise filter<br/>drop ELI's own insights, reflections<br/>and session summaries]
+    S4 --> S5[4 · Ordered by importance and by how<br/>readily each comes to mind]
+    S5 --> CTX([Grounded context handed to the prompt])
+    KG[[Knowledge graph]] -.->|context_for_prompt| CTX
+    I7[User Model brief] -.->|read fresh every turn| CTX
 ```
 
 **Why it's trustworthy:** the **noise filter** stops ELI's own past replies and reflections from

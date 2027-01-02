@@ -4,6 +4,29 @@ A bundle is a separate ELI application, specialised for one field, that runs on 
 window of its own. ELI Legal was the first, ELI VR the second, ELI Creation Station the third and ELI CAx the
 fourth; others (Healthcare, Finance) are meant to follow the same contract. The code is in `eli/bundles/`.
 
+## How they connect
+
+Each of them runs without ELI v3, and ELI v3 runs without any of them. Where ELI v3 is installed too, this is what passes
+between them:
+
+```mermaid
+flowchart LR
+    U([You]) --> E[ELI v3<br/>chat, voice, memory, tasks]
+    E -->|asks for work,<br/>follows and stops it| CS[ELI Creation Station<br/>pictures, music, video, games]
+    E -->|asks for work,<br/>follows and stops it| CX[ELI CAx<br/>flow studies]
+    CS -->|what was made| SH[(shared memory<br/>one database for each add-on)]
+    CX -->|what was solved| SH
+    SH --> E
+    E -->|rooms, feeling, voice| VR[ELI VR<br/>ELI's rooms in a headset]
+    VR -->|where you are,<br/>what happened there| E
+    E -.->|model and graphics engine| LG[ELI Legal<br/>governed case preparation]
+    LG -.->|a way of working you chose,<br/>never anything of a matter| SH
+```
+
+Work ELI asks for goes through `eli/bundles/work.py`, what an add-on tells ELI through `eli/bundles/shared_memory.py`, and
+ELI VR's rooms through `eli/world/`. What an add-on did while ELI was closed waits with the add-on and is told when both are
+next open.
+
 ## Opening one
 
 | How | What happens |
