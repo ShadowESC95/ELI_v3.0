@@ -52,28 +52,3 @@ def test_convert_button_calls_a_real_executor_and_is_audited():
     assert 'source="gui_button"' in block
     i = src.index("class EliMainWindow(")
     j = src.find("\nclass ", i + 1)
-
-
-def test_a_middleware_answer_records_which_middleware(tmp_path, monkeypatch):
-    """Middleware fast paths return a bare string with no action; the row
-    names the middleware that answered instead of UNKNOWN."""
-    monkeypatch.setenv("ELI_ORCHESTRATOR_AUDIT_DB", str(tmp_path / "orch.sqlite3"))
-    eng = CognitiveEngine.__new__(CognitiveEngine)
-    eng._fallback_session_id, eng._fallback_user_id = "s", "u"
-
-    def impl(self, *a, **k):
-        rc.note_turn_fact("route", "mw_reasoning_status")
-        return "Current reasoning mode: quick"
-
-    with patch.object(CognitiveEngine, "_process_impl", impl):
-        eng.process("what reasoning mode are you in")
-    assert L.flush(timeout=10.0)
-    assert L.recent_turns(limit=1, db_path=tmp_path / "orch.sqlite3")[0]["action"] == "MW_REASONING_STATUS"
-
-
-def test_pipeline_hit_markers_feed_the_route_fact():
-    src = (ROOT / "eli" / "kernel" / "engine.py").read_text(encoding="utf-8")
-    block = _block(src, "def _eli_pipe(event: str", "\n\n")
-    assert 'event.endswith("_hit")' in block
-    assert 'note_turn_fact("route"' in block
-    assert block.index("note_turn_fact") < block.index("log_step(")

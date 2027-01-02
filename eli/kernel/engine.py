@@ -1983,7 +1983,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         _facts = turn or {}
         _claims_used = dict(_facts.get("claims_used") or {})
         reply_action = str(result_action or "CHAT")
-        answering = bool(request_id and (reply_action in self._CHAT_LIKE_ACTIONS or reply_action.startswith("MW_"))
+        answering = bool(request_id and reply_action in self._CHAT_LIKE_ACTIONS
                          and not _facts.get("parent_request_id") and not _facts.get("autonomous"))
         if answering:
             self._pending_assessment = request_id
@@ -2669,11 +2669,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         res = result if isinstance(result, dict) else {}
         action = (res.get("action") or meta.get("action") or meta.get("intent")
                   or (trace.get("intent") or {}).get("action") or trace.get("action")
-                  or facts.get("route")
                   or ("CHAT" if facts.get("streamed") else "UNKNOWN"))
         return str(action).upper()
 
-    _CHAT_LIKE_ACTIONS = ("CHAT", "UNKNOWN", "DETERMINISTIC_INTROSPECTION")
+    _CHAT_LIKE_ACTIONS = ("CHAT", "UNKNOWN")
 
     @classmethod
     def _kept_as_last_command(cls, action: Any) -> bool:
@@ -2734,7 +2733,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self._ensure_user_turn_stored(facts)
             if reply and not facts.get("assistant_stored"):
                 self._store_assistant_turn(reply)
-            chat_like = action in self._CHAT_LIKE_ACTIONS or action.startswith("MW_")
+            chat_like = action in self._CHAT_LIKE_ACTIONS
             if chat_like and not facts.get("finalized"):
                 if user_text and not facts.get("memory_user"):
                     self._maybe_store_memory(user_text, role="user")
@@ -3170,8 +3169,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         _eli_pipeline_req = ""
 
         def _eli_pipe(event: str, **fields) -> None:
-            if event.endswith("_hit"):
-                _request_context.note_turn_fact("route", event[:-4])
             log_step("ENGINE", event, req=_eli_pipeline_req, **fields)
 
         try:
