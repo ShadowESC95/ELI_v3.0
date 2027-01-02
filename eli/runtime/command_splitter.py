@@ -133,6 +133,8 @@ _ABOUT = re.compile(
     r"why|what(?:'?s)?|who(?:'?s)?|whose|where(?:'?s)?|when|which|how(?:'?s)?|"
     r"did|didn'?t|haven'?t|has|hasn'?t|hadn'?t|was|wasn'?t|were|weren'?t|is|isn'?t|are|aren'?t|am|does|doesn'?t|"
     r"(?:do|have|had) (?:you|u|i|we|they|it|he|she|that|this))\b(?![.-]\w)", re.I)
+_NAMES_A_THING = re.compile(r"^(?:the|an?|any|each|every|all|both|some|another|no|my|your|our|its|their|with|without)\b(?![.-]\w)", re.I)
+_KEEPS_FROM = re.compile(r"^(?:do\s+not|don['’]?t|never)\s+(?!forget\b)", re.I)
 _CLAUSE_END = re.compile(
     r"[,;]\s+|\s+[-–—]\s+|\s*/\s*(?=[a-z])"
     r"|\s+(?=(?:can|could|would|will) (?:you|u)\b|i(?:'d| would) like you to\b|i (?:want|need) you to\b|please\s+\w)")
@@ -164,6 +166,13 @@ _ASIDE = re.compile(r"say\s+(?:about\s+|around\s+|roughly\s+|maybe\s+)?\d", re.I
 def starts_instruction(text: str) -> bool:
     text = _LEAD.sub("", text, count=1)
     return not _ASIDE.match(text) and bool(_REQUEST.match(text) or _COMMAND_START.match(text))
+
+
+def tells_nothing_to_do(text: str) -> bool:
+    """Whether a piece of a task is no instruction by its first word: the name of a thing ("the traces"), something said of
+    one ("which is too long"), or what not to do."""
+    text = _LEAD.sub("", text, count=1)
+    return not starts_instruction(text) and bool(_ABOUT.match(text) or _NAMES_A_THING.match(text)) or bool(_KEEPS_FROM.match(text))
 
 
 def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lambda before, after: False) -> List[str]:

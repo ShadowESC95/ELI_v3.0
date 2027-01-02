@@ -228,11 +228,6 @@ def _failed_executor_surface(evidence: str, query: str = "", action: str = "") -
         lines += ["", "What failed:"] + [f"- {e}" for e in errors]
     if paths:
         lines += ["", "Path(s) involved:"] + [f"- `{p}`" for p in paths]
-    lines += [
-        "",
-        "I am not going to claim the document was read or summarised, "
-        "because the executor evidence says the action failed.",
-    ]
     return "\n".join(lines).strip()
 
 

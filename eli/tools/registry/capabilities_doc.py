@@ -435,7 +435,7 @@ _add("Tasks, time & planning", "HABIT_STATUS", "Show learned habits", "“show m
      reports={"my habits": {}, "your habits": {}, "your habits table": {}}, takes={})
 _add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“yes” (to a habit offer)", shown="always", direct=True, offered=False, takes={})
 _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False, takes={})
-_add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", offered="asked", takes={"goal": "the task"}, needs=("goal",))
+_add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", shown="always", offered="asked", takes={"goal": "the task"}, needs=("goal",))
 _add("Tasks, time & planning", "GOAL_PROGRESS", "How far ELI is with the tasks it works through by itself, step by step", "“how is the task going?”", "“how are your tasks going?”",
      "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, offered="asked", takes={})
 _add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={}, whole=("what is scheduled", "what's scheduled", "what is queued", "what's queued", "what is pending", "what's pending", "what have you got scheduled", "what have you got planned", "what do you have scheduled"))

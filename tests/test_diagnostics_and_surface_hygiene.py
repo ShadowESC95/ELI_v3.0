@@ -66,6 +66,18 @@ def test_unknown_failed_action_does_not_print_the_placeholder():
     assert line.strip(), "failure surface went empty"
 
 
+def test_a_task_is_answered_with_its_own_report():
+    """A task whose first step failed had a report saying which and what is tried next; the reply spoke of a document."""
+    from eli.kernel.engine import CognitiveEngine
+    from eli.planning.goal_models import GoalSpec
+    from eli.planning.goal_store import upsert_goal
+    failed = {"action": "READ_FILE", "args": {"path": "/nowhere/kite.log"}, "outcome": "failed", "detail": "File not found: /nowhere/kite.log"}
+    upsert_goal(GoalSpec(title="look into the kite", objective="look into the kite", metadata={"work": {
+        "attempts": 1, "judged": 1, "status": "active", "things": ["look into the kite"], "steps": [failed]}}))
+    said = CognitiveEngine(auto_init_gguf=False).process("execute goal look into the kite", reasoning_mode="normal")["content"]
+    assert said.startswith('The task "look into the kite" is') and "document" not in said, said
+
+
 def test_known_failed_action_is_still_named():
     line = guards._failed_executor_surface("'action': 'CLOSE_APP' ok=false").splitlines()[0]
     assert "CLOSE_APP" in line

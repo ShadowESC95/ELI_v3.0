@@ -30,7 +30,7 @@ Background cognition + goal/queue machinery:
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.
 - `autonomy_scheduler.py` — one tick: the goals that fell due are asked about or worked on, what waits for the
-  owner is filed for attention, and in `goal_driven` mode ELI decides whether to update or train itself; in the others new training examples are only filed for attention, and no release is looked up. No
+  owner is filed for attention, and in `goal_driven` mode ELI decides whether to update or train itself; in the others a newer release (looked up once per start, only with Net on) is said in the chat and new training examples are filed for attention, and neither is started. No
   clock drives it. The daemon ticks after the owner's turns, in the pause that follows, and when a goal falls due
   (`goal_store.next_due`). A newer release is looked up once in a run of ELI and scheduled once for each release.
   Training is scheduled when a target has reviewed examples it was not trained on yet, told by a hash of its
@@ -136,8 +136,9 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
 ```
 
 1. **What is asked for.** The objective is read once as the things it asks for, in its own words ("run it, mend it
-   so that it adds up, and run it again" is three). Where no verb ELI knows starts a part, the model says whether
-   it is a thing of its own or describes the last one. A sentence that only tells how things are goes with the
+   so that it adds up, and run it again" is three). The names in a list ("the history, the traces and the code"), what
+   is said of a thing and what not to do are no things of their own, which their first word shows. Where neither that
+   nor a verb ELI knows settles it, the model says whether a part is a thing of its own. A sentence that only tells how things are goes with the
    instruction beside it.
 2. **The next step** (`next_step`) is two short questions: which action, chosen from what each one does and how often it
    has worked here, then its arguments. The decoder is held to actions that exist and to the arguments each one takes.

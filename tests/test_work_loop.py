@@ -490,6 +490,20 @@ def test_what_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):
         "from the logs in ~/kite, work out which boat came in second", "write only its name to b.txt"] and not asked_of, "no model is needed"
 
 
+def test_the_names_in_a_list_and_what_not_to_do_are_no_steps_whatever_the_model_says(monkeypatch):
+    """A task of ten sentences became twenty "things to do", "the traces" and "with backups" among them, after 24 questions to the model."""
+    asked_of = []
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: asked_of.append(prompt) or '{"it_is": "%s"}' % wl._OWN_THING)
+    work = {}
+    assert wl._divide(_Goal(objective="Go through your history, the traces, the lookup and the code. You twice lit the lamp. "
+                            "Report your findings, the risks and how you would check it. Do not change the program until I agree, "
+                            "with a backup and a way back. Show me a plan"), work)
+    assert work["things"] == ["Go through your history, the traces, the lookup and the code.",
+                              "You twice lit the lamp. Report your findings, the risks and how you would check it.",
+                              "Do not change the program until I agree, with a backup and a way back. Show me a plan"]
+    assert len(asked_of) == 2, asked_of
+
+
 def test_an_empty_file_is_said_to_be_empty(tmp_path):
     """A telephone number that was nowhere was "written" as an empty file, and the task called finished."""
     from eli.execution.executor_enhanced import execute

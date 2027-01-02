@@ -91,7 +91,7 @@ def _divide(goal, work: Dict[str, Any]) -> bool:
     follow one rule" was waited for as something to be done. False when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.planning.goal_execution import own_goal_kind
-    from eli.runtime.command_splitter import after_phrase_in_front, instructions_in, sentences, starts_instruction
+    from eli.runtime.command_splitter import after_phrase_in_front, instructions_in, sentences, starts_instruction, tells_nothing_to_do
     if work.get("things") or own_goal_kind(goal) or goal.success_criteria:
         return True
     labels = [_OWN_THING, _GOES_ON]
@@ -100,6 +100,8 @@ def _divide(goal, work: Dict[str, Any]) -> bool:
     objective = str(goal.objective or goal.title).strip()
 
     def of_its_own(before: str, after: str) -> bool:
+        if tells_nothing_to_do(after):
+            return False
         said = str(gguf_inference.chat_completion(
             f'A piece of a task: "{after}"\n' + (f'It comes after: "{before}"\n' if before else "") + f'Does the piece by itself tell somebody to do something, or '
             f'does it only name or describe something? JSON, "it_is" being "{_OWN_THING}" or "{_GOES_ON}".\nJSON:',
@@ -112,7 +114,7 @@ def _divide(goal, work: Dict[str, Any]) -> bool:
         things, told, said = [], "", sentences(objective)
         for n, sentence in enumerate(said):
             first, *more = instructions_in(sentence, of_its_own)
-            if len(said) + len(more) > 1 and not starts_instruction(after_phrase_in_front(first) or first) and not of_its_own(said[n - 1] if n else "", first):
+            if len(said) + len(more) > 1 and (tells_nothing_to_do(first) or not starts_instruction(after_phrase_in_front(first) or first)) and not of_its_own(said[n - 1] if n else "", first):
                 if not more:
                     told = f"{told} {sentence}".strip()
                     continue

@@ -753,13 +753,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self.proactive_daemon = None
 
         try:
-            from eli.plugins.base.base import register_all_plugins
-            register_all_plugins()
-            log.debug("[COGNITIVE] Plugins registered.")
-        except Exception as _plug_err:
-            log.debug(f"[COGNITIVE] Plugin registration failed (non-fatal): {_plug_err}")
-
-        try:
             from eli.perception.log_rotation import convlog_rotate_old
             _rot = convlog_rotate_old()
             if _rot.get("archived") or _rot.get("deleted"):
@@ -4786,6 +4779,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             and str(action).upper() not in _no_synthesis_actions
             and not _shown_as_is(action, reasoning_mode, result, said=user_input)
             and not _asks_the_user(result)
+            and result.get("ok") is not False   # what failed is said in the action's own words
             and raw_response
         ):
             try:
