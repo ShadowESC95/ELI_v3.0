@@ -33,74 +33,9 @@ Two fixes, both mechanical:
 """
 from __future__ import annotations
 
-import inspect
-
 import pytest
 
 from eli.kernel import engine
-
-
-@pytest.fixture(scope="module")
-def source():
-    return inspect.getsource(engine.CognitiveEngine._correction_repair)
-
-
-def test_the_repair_prompt_includes_the_prior_exchange(source):
-    assert "get_recent_conversation" in source, \
-        "the correction path cannot see the answer it is repairing"
-    assert "The exchange you are correcting" in source
-
-
-def test_the_prior_turn_is_prepended_to_the_system_prompt(source):
-    code = "\n".join(l for l in source.splitlines()
-                     if not l.lstrip().startswith("#"))
-    assert "_corr_system = _prior + _corr_system" in code
-
-
-def test_it_is_told_not_to_bounce_the_question_back(source):
-    """The observed failure was an infinite clarification loop."""
-    assert "do not ask them to clarify a question about your own previous answer" \
-        in source.lower()
-
-
-def test_the_scope_guard_survives(source):
-    """A repair still must not wander into diagnostics — that part was right."""
-    low = source.lower()
-    assert "do not introduce memory, runtime, files, diagnostics" in low
-
-
-def test_no_hardcoded_output_cap_remains(source):
-    assert "max_tokens=160" not in source, \
-        "the fixed 160-token cap is back on the correction path"
-    assert "max_tokens=_corr_max" in source
-
-
-def test_the_budget_is_read_from_the_mode_preset(source):
-    assert "_mode_profile" in source
-
-
-def test_unlimited_is_not_converted_into_a_number(source):
-    """-1 means 'fill the context'. A `<= 0` fallback would cap it."""
-    code = "\n".join(l for l in source.splitlines()
-                     if not l.lstrip().startswith("#"))
-    assert "_corr_max <= 0" not in code, \
-        "a <= 0 fallback turns the operator's unlimited setting into a cap"
-    assert "_corr_max == 0" in code
-
-
-def test_quick_mode_budget_beats_the_old_fixed_cap():
-    """Sanity: the preset path yields a real answer budget, not 160."""
-    eng = engine.CognitiveEngine(auto_init_gguf=False)
-    try:
-        profile = eng._mode_profile("quick") or {}
-        mt = profile.get("max_tokens")
-        assert mt is not None
-        assert mt == -1 or mt > 160
-    finally:
-        try:
-            eng.shutdown()
-        except Exception:
-            pass
 
 
 _NEWS = ("The harbour council has opened an independent review into the ferry collision to establish what "
@@ -109,7 +44,7 @@ _NEWS = ("The harbour council has opened an independent review into the ferry co
 _CORRECTION = "I never wanted headlines. You asked what I was up to and I showed you."
 
 
-def _repair(monkeypatch, model_reply, *, turns=None, said=_CORRECTION, last_response=None):
+def _repair(monkeypatch, model_reply, *, turns=None, said=_CORRECTION, last_response=None, trace=None):
     import threading
     turns = [
         {"role": "assistant", "content": "Slightly better, thanks. What's new with you?"},
@@ -129,7 +64,7 @@ def _repair(monkeypatch, model_reply, *, turns=None, said=_CORRECTION, last_resp
     seen = {}
 
     def _chat(prompt, system="", **_kw):
-        seen["prompt"], seen["system"] = prompt, system
+        seen["prompt"], seen["system"], seen["max_tokens"] = prompt, system, _kw.get("max_tokens")
         return model_reply
 
     eng = engine.CognitiveEngine.__new__(engine.CognitiveEngine)
@@ -143,7 +78,7 @@ def _repair(monkeypatch, model_reply, *, turns=None, said=_CORRECTION, last_resp
         eng._last_response = last_response
     monkeypatch.setattr(engine, "get_self_improvement", lambda: None)
     monkeypatch.setattr(engine.gguf_inference, "chat_completion", _chat)
-    out = eng._correction_repair(said, {})
+    out = eng._correction_repair(said, trace or {})
     return out, seen, asked_for, stored
 
 
@@ -208,3 +143,21 @@ def test_the_reply_being_corrected_is_seen_when_the_stored_turns_do_not_hold_it_
     _out, seen, _asked, _stored = _repair(monkeypatch, "I meant the model, not me.", turns=[],
                                          said="what are you talking about?", last_response=earlier)
     assert earlier in seen["system"]
+
+
+def test_the_repair_keeps_to_the_correction_and_does_not_ask_it_back(monkeypatch):
+    """It asked the person to explain a question about ELI's own last answer, again and again."""
+    _out, seen, _asked, _stored = _repair(monkeypatch, "My mistake, you were telling me about the show.")
+    low = seen["system"].lower()
+    assert _NEWS[:60] in seen["system"]
+    assert "do not ask them to clarify a question about your own previous answer" in low
+    assert "do not introduce memory, runtime, files, diagnostics" in low
+
+
+@pytest.mark.parametrize("mode", ["quick", "chain_of_thought"])
+@pytest.mark.parametrize("length", [-1, 300, 6000])
+def test_a_repair_may_be_as_long_as_any_reply_in_its_mode(monkeypatch, mode, length):
+    """160, then 512 tokens at most, and 384 for a length the person had set to unlimited."""
+    monkeypatch.setattr(engine.CognitiveEngine, "_mode_profile", lambda self, m: {"max_tokens": length} if m == mode else {})
+    _out, seen, _asked, _stored = _repair(monkeypatch, "My mistake.", trace={"reasoning_mode": mode})
+    assert seen["max_tokens"] == length

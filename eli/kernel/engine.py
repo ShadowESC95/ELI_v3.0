@@ -1828,19 +1828,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _corr_system = _prior + _corr_system
         _corr_system = _time_line + _corr_system
 
-        try:
-            _corr_preset = self._mode_profile(
-                (trace or {}).get("reasoning_mode")) or {}
-            _corr_max = _corr_preset.get("max_tokens")
-            _corr_max = int(_corr_max) if _corr_max is not None else 0
-        except Exception:
-            _corr_max = 0
-        if _corr_max == 0:
-            _corr_max = 512
-        if _corr_max < 0:
-            _corr_max = 384
-        elif _corr_max > 512:
-            _corr_max = 512
+        _corr_max = int(self._mode_profile((trace or {}).get("reasoning_mode"))["max_tokens"])
 
         _corr_response = None
         if not self._gguf_available:
