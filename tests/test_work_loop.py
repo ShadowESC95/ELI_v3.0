@@ -884,3 +884,15 @@ def test_several_steps_can_do_one_thing_between_them(monkeypatch, tmp_path):
     by_command = [{"action": "SHELL_EXEC", "args": {"cmd": f"cat {tmp_path}/*.txt"}, "outcome": "done", "detail": "25 crates\n306 crates\n47 crates"}]
     work = {"steps": by_command, "met": {}}
     assert wl._judge(_Goal(objective=asked), work) and work["met"] == {asked: 1}, "what they hold was given"
+
+
+def test_a_file_nobody_named_is_not_opened(tmp_path):
+    """Told to look into its own history, ELI opened a log it had made up the name of, and the next one the same way."""
+    from eli.cognition.llm_intent import _made_up_file, _opens_a_file
+    (tmp_path / "gate.txt").write_text("rowan")
+    opens = lambda path, known="look into your history": _made_up_file({"action": "READ_FILE", "args": {"path": str(path)}}, known)
+    assert opens("/var/logs/history.log") == "/var/logs/history.log"
+    assert opens(tmp_path / "gate.txt") == "", "it is there"
+    assert opens(tmp_path / "shed.txt", "read shed.txt and tell me its code") == "", "the person named it, and hears that it is not there"
+    assert _made_up_file({"action": "CREATE_FILE", "args": {"path": str(tmp_path / "new.txt")}}, "") == "", "a file that is made is not there yet"
+    assert _opens_a_file("READ_FILE") and not _opens_a_file("EXPLAIN_FAILURE_LOG")

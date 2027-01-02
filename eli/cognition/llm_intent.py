@@ -10,6 +10,7 @@ import json
 import re
 from functools import lru_cache
 import threading
+from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
 from . import action_values, gguf_inference
@@ -314,6 +315,11 @@ def next_step(towards: str, so_far: str, without: Collection[str] = (), only: st
             if named not in can:
                 return nothing
             found = _with_arguments(named, asked + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\n", towards, so_far)
+            made_up = _made_up_file(found, so_far)
+            if made_up:
+                asked += f"Nobody named a file {made_up} and there is none: what is not known yet is found out another way.\n"
+                can, itself = (itself, []) if itself and _about_itself(towards) else ([a for a in can if not _opens_a_file(a)], itself)
+                continue
             if found:
                 return {**found, "confidence": sure} if found["action"] == named else found
             asked += f"{named} does not do it.\n"
@@ -323,6 +329,38 @@ def next_step(towards: str, so_far: str, without: Collection[str] = (), only: st
             return _deferred(towards, _held_back() or "the model was stopped")
         log.debug("[LLM_INTENT] next step failed: %s", e)
     return nothing
+
+
+def _opens_a_file(action: str) -> bool:
+    """Whether an action only reads what is at a place it has to be given."""
+    from eli.cognition.action_values import PLACES
+    from eli.execution.effectors.registry import facets_of
+    from eli.execution.route_contracts import changes_something
+    return not changes_something(action) and any(k in PLACES for k in facets_of(action).get("needs") or ())
+
+
+def _made_up_file(found: Dict[str, Any], known: str) -> str:
+    """The file a step would open though nobody named it and there is none, or ""."""
+    from eli.cognition.action_values import PLACES
+    if not found or not _opens_a_file(found["action"]):
+        return ""
+    for value in (str(found["args"].get(k) or "") for k in PLACES):
+        if value and Path(value).name not in known and not Path(value).expanduser().exists():
+            return value
+    return ""
+
+
+_WITHIN, _OUTSIDE = "ELI itself", "something else"
+
+
+def _about_itself(towards: str) -> bool:
+    """Whether what a step has to find out is about ELI: asked only once a file was made up for it."""
+    labels = [_WITHIN, _OUTSIDE]
+    said, _held = _decide(
+        f'Somebody says to the program ELI: "{towards}"\nWhat would ELI have to look into for that: what ELI itself did, said, failed at, '
+        f'remembers or is made of, or something else? JSON, "about" being "{_WITHIN}" or "{_OUTSIDE}".\nJSON:',
+        "You say what a request is about.", gguf_inference.label_grammar("about", labels), gguf_inference.label_budget("about", labels))
+    return (said or {}).get("about") == _WITHIN if isinstance(said, dict) else False
 
 
 _FRAME = "You choose the next action in a task ELI works through by itself. "

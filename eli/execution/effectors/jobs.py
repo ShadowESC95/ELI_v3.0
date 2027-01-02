@@ -129,12 +129,13 @@ def _h_execute_goal(a, args):
     from eli.planning.goal_store import goal_named, list_active_goals, load_goals, upsert_goal
     from eli.planning.work_loop import advance_goal, answer, asked_by_the_owner, asked_outright, keep_working, report
     from eli.runtime import authority_gate as gate
+    from eli.runtime.command_splitter import sentences
     words = str((args or {}).get("goal") or "").strip()
     if not words:
         msg = "Which goal?"
         return {"ok": True, "action": a, "needs_input": True, "content": msg, "response": msg,
                 "awaiting": {"command": "execute the goal {answer}", "action": a, "needs": "goal"}}
-    goal = goal_named(words, list_active_goals()) or GoalSpec(title=words, objective=words)
+    goal = goal_named(words, list_active_goals()) or GoalSpec(title=sentences(words)[0], objective=words)
     if gate.caller()[0] == gate.OWNER:
         asked_by_the_owner(goal)
     answer(goal, True)
