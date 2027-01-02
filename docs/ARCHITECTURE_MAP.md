@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,951 lines** · **684 modules** |
+| `eli/` Python | **215,936 lines** · **684 modules** |
 | `api/server.py` | **5,801 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
@@ -29,7 +29,7 @@
 | `eli/execution/` | 101 | 23,682 | router, executor, **43 effector modules** (229 registered actions) |
 | `eli/gui/` | 73 | 25,220 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 26,748 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 14,814 | engine + **`stages/`** + pipeline_trace |
+| `eli/kernel/` | 23 | 14,799 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,948 | STT, TTS, vision, gaze |
 | `eli/core/` | 39 | 13,711 | config, netguard, paths, load plan |
 | `eli/memory/` | 14 | 10,741 | memory.py + **retrieval.py**, claims, document index |
@@ -53,7 +53,7 @@
 Largest single modules:
 
 ```
- 5,242  eli/kernel/engine.py
+ 5,227  eli/kernel/engine.py
  4,256  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
  4,610  eli/memory/memory.py
