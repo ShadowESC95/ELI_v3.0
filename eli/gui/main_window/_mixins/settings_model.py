@@ -1602,8 +1602,8 @@ class SettingsModelMixin:
             _canonical_layers = int(_user_pinned_layers) if _user_pinned_layers else int(rec.n_gpu_layers)
             _min_batch = int(_os_ctx.environ.get("ELI_MIN_BATCH", "128") or "128")
             _apply_batch = max(int(rec.batch_size), _min_batch)
-            _canonical_batch = (max(int(_user_pinned_batch), _min_batch)
-                                if _user_pinned_batch else _apply_batch)
+            _canonical_batch = (_user_pinned_batch if _user_pinned_batch and getattr(self, "_batch_typed", False)
+                                else max(_user_pinned_batch, _min_batch) if _user_pinned_batch else _apply_batch)
             try:
                 self.n_ctx_input.setValue(int(_user_pinned_ctx or 0))
                 self._set_gpu_layers_box(_canonical_layers)

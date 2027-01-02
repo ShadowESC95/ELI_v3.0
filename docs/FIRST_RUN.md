@@ -22,7 +22,7 @@ What happens the first time ELI v3 opens, and how to get there from a source che
    download, or Ollama), the chat model, ELI's voice, and the model of each other job (vision, pictures,
    speech to text, memory's search). **Fit to this computer**: in plain words, what loading it will take on
    each card and in memory; what matters most (Balanced, Fast replies, Long texts), whether it runs on the
-   graphics card or the processor only, and how much it reads at once. Everything else is under **Advanced**.
+   graphics card or the processor only, how much it reads at once (the context) and in one go (the batch). Everything else is under **Advanced**.
    Start works from either step, and the first step is also Settings → Models.
 7. **A blank slate.** ELI knows nothing about you yet. A short interview asks your name, what you do,
    how you like answers and your main focus; say "skip" at any step, and a real first message goes

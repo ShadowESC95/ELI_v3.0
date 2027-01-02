@@ -916,7 +916,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `main_window/_mixins/settings_model.py` | 2170 | `SettingsModelMixin`: settings and model loading. |
 | `main_window/_mixins/tabs.py` | 1068 | `TabsMixin`: building the tabs. |
 | `main_window/widgets.py` | 369 | Widgets of the main window. |
-| `main_window/window.py` | 852 | `EliMainWindow`, the main application window. |
+| `main_window/window.py` | 854 | `EliMainWindow`, the main application window. |
 | `off_thread.py` | 41 | Blocking work off the Qt window's thread, with the window kept alive meanwhile. |
 | `tabs/extensions_tab.py` | 2028 | Extensions: plugins, MCP servers and the marketplace (browse, scan, install, revoke). Settings ▸ Marketplace shows this tab opened at Browse. |
 | `design.py` | 219 | ELI's design, as every ELI application draws it (ELI Creation Station, ELI Legal): a near-black ground with a faint cyan grid, glass panels edged with cyan hairlines, ELI's cyan-to-magenta for the one thing that matters most on a screen, and each page its own colour in the rail. |
@@ -930,7 +930,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `widgets/long_output.py` | 60 | A code block longer than the chat has room for shows its start and its end, with a line between them that brings the rest. |
 | `tabs/habits_panel.py` | 135 | Proactive → Habits: what ELI does for the user by itself, at a time or whenever it starts. |
 | `tabs/waiting_panel.py` | 110 | Proactive → Waiting for you: everything ELI put forward and has no answer to yet (planning.waiting), each answered here. |
-| `widgets/rows.py` | 232 | A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right. |
+| `widgets/rows.py` | 255 | A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right. |
 | `panels/gpu_pack.py` | 157 | The engine for this computer's graphics card, as the window ELI starts with shows it: whether one is in use, and the button that fetches, updates or switches it on. |
 | `panels/hardware_dock.py` | 89 | The Hardware Tuning dock: what the tuner chose and, live, the lines ELI writes to its log while a model is loaded. |
 | `panels/load_fit.py` | 398 | The second step of ELI's start: how the chosen model fits this computer. |

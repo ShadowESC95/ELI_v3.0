@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List, Tuple
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractScrollArea, QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
@@ -95,6 +95,29 @@ class Choice(QWidget):
         """The answer that stands for `data`, when there is one."""
         if self.findData(data) >= 0:
             self.setCurrentIndex(self.findData(data))
+
+
+def numbers_take_typing(app: QApplication) -> None:
+    """A number box that is clicked takes the number typed next, in every window of `app`. Qt puts the cursor inside what
+    the box shows: a key typed into "As much as fits" is refused, and 1024 typed into 128 makes 1281024."""
+    def entered(_left, now) -> None:
+        if not isinstance(now, QAbstractSpinBox):
+            return
+        QTimer.singleShot(0, now, now.selectAll)   # after the click that came here has put the cursor
+        line = now.lineEdit()
+        if line.property("eliTakesTyping"):
+            return
+        line.setProperty("eliTakesTyping", True)
+
+        def words_whole() -> None:
+            words = now.specialValueText()
+            if words and line.text() == words != line.selectedText():
+                line.selectAll()
+        line.cursorPositionChanged.connect(lambda *_: words_whole())
+        line.selectionChanged.connect(words_whole)
+    if not app.property("eliTakesTyping"):
+        app.setProperty("eliTakesTyping", True)
+        app.focusChanged.connect(entered)
 
 
 class QuietWheel(QObject):

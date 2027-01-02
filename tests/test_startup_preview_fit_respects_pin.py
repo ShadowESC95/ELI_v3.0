@@ -120,3 +120,28 @@ def test_the_batch_shown_is_the_setting(page):
     assert page.batch.value() == DEFAULTS["batch_size"] == page.initial_batch
     update_settings(batch_size=1024)
     assert load_fit.LoadFit().batch.value() == 1024
+
+
+def test_a_number_box_clicked_takes_the_number_typed(page):
+    """A key typed into "As much as fits" was refused, and 1024 typed into 128 made 1281024."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from eli.gui.widgets.rows import numbers_take_typing
+    app = QApplication.instance()
+    numbers_take_typing(app)
+    page.show()
+    page.activateWindow()
+    page._advanced.setParent(None)
+    page._advanced.show()
+    for box, clicks in ((page.ctx, 1), (page.ctx, 2), (page.batch, 1), (page.ram, 1), (page.reserve, 2)):
+        box.setValue(box.minimum())
+        box.window().activateWindow()
+        app.setActiveWindow(box.window())
+        line = box.lineEdit()
+        for _ in range(clicks):
+            QTest.mouseClick(line, Qt.MouseButton.LeftButton, pos=line.rect().center())
+            QTest.qWait(1)
+        QTest.keyClicks(line, "64")
+        assert box.value() == 64, box.text()
+        box.clearFocus()
+    assert page.batch.isVisibleTo(page) and not page._advanced.isAncestorOf(page.batch), "the batch is on the page itself"

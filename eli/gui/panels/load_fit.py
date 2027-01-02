@@ -172,6 +172,9 @@ class LoadFit(Rows):
         self.run_on = Choice([("Automatic", "auto"), ("Processor only", "cpu")],
                              str(s.get("compute_mode") or "auto").lower())
         self.ctx = _box(0, _MOST, 0, 2048, zero="As much as fits", suffix=" tokens")
+        from eli.core.runtime_settings import DEFAULTS
+        self.batch = _box(1, _MOST, _number("ELI_TARGET_BATCH", s.get("batch_size"), DEFAULTS["batch_size"]), 16)
+        self.initial_batch = self.batch.value()
         self.gpu_pack = GpuPackRow()
         self.gpu_pack.changed.connect(self._engine_changed)
         self.machine = row("This computer", "Reading it…")
@@ -180,8 +183,9 @@ class LoadFit(Rows):
                     "graphics card first. Long texts lets part of the model go to memory to read more at once.", self.fit_priority),
                 row("Where it runs", "Automatic uses your graphics card when there is one ELI can use, and the processor for the rest.",
                     self.run_on),
-                row("How much it reads at once", "The talk, your files and what ELI remembers share it. More takes more memory. A "
+                row("How much it reads at once (context)", "The talk, your files and what ELI remembers share it. More takes more memory. A "
                     "figure you set is kept for this model.", self.ctx),
+                row("Tokens read in one go (batch)", "Larger reads a long prompt faster and takes more graphics memory.", self.batch),
                 self.gpu_pack, self.machine, Fold("Advanced", lambda: self._advanced)]
         self._advanced = self._more(s)
         self.show_rows(page)
@@ -203,7 +207,6 @@ class LoadFit(Rows):
         """What most people never need to touch."""
         from eli.core.hardware_profile import (RAM_BUDGET_PERCENT_DEFAULT, RAM_BUDGET_PERCENT_MAX, RAM_BUDGET_PERCENT_MIN,
                                                vram_reserve_mb)
-        from eli.core.runtime_settings import DEFAULTS
         made = QWidget()
         column = QVBoxLayout(made)
         column.setContentsMargins(0, 0, 0, 0)
@@ -222,8 +225,6 @@ class LoadFit(Rows):
             self.experts.addItem(words, data)
         self.experts.setCurrentIndex(max(0, self.experts.findData(
             str(os.environ.get("ELI_MOE_EXPERT_OFFLOAD") or s.get("moe_expert_offload") or "auto").lower())))
-        self.batch = _box(1, _MOST, _number("ELI_TARGET_BATCH", s.get("batch_size"), DEFAULTS["batch_size"]), 16)
-        self.initial_batch = self.batch.value()
         self.ram = _box(RAM_BUDGET_PERCENT_MIN, RAM_BUDGET_PERCENT_MAX,
                         _number("ELI_RAM_BUDGET_PERCENT", s.get("ram_budget_percent"), RAM_BUDGET_PERCENT_DEFAULT), 5, suffix=" %")
         self.reserve = _box(0, _MOST, vram_reserve_mb(), 128, zero="Measured", suffix=" MB")
@@ -240,7 +241,6 @@ class LoadFit(Rows):
                     row("Memory the model may use", "Of the computer's free memory.", self.ram),
                     row("Graphics memory kept free", "Beyond what the model takes. Measured: what the engine was seen to need beside a "
                         "load on each card.", self.reserve),
-                    row("Tokens read in one go", "The batch. Larger reads a long prompt faster and takes more graphics memory.", self.batch),
                     row("Share of what the model was trained to read", "What \"As much as fits\" aims for at most.", self.fraction),
                     row("What the model was trained to read", "Only for a file that names it wrongly.", self.trained),
                     self.technical):

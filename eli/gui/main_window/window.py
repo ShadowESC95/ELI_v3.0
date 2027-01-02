@@ -804,6 +804,8 @@ def main():
 
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle('Fusion')
+    from eli.gui.widgets.rows import numbers_take_typing
+    numbers_take_typing(app)
     try:
         from eli.gui.branding import load_app_icon
         _app_icon = load_app_icon()

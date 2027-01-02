@@ -152,3 +152,20 @@ def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):
     assert on_window_thread and not any(on_window_thread), "the cards were read on the window's thread"
     assert "Test Card" in win.runtime_monitor_summary_label.text()
     win._runtime_stats_timer.start()
+
+
+def test_a_batch_typed_is_used_however_small_it_is(window, tmp_path, monkeypatch):
+    """A batch typed below 128 was put back to 128; a small graphics chip may need less."""
+    from tests.test_any_gguf import _gguf
+    win, _app = window
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    model = str(_gguf(tmp_path / "m.gguf", {"general.architecture": "llama", "tokenizer.ggml.model": "gpt2"}))
+    typed = win._batch_typed
+    try:
+        for by_hand, used in ((True, 64), (False, 128)):
+            win._batch_typed = False
+            (win.batch_size_input.setValue if by_hand else win._set_batch_box)(65)
+            (win.batch_size_input.setValue if by_hand else win._set_batch_box)(64)
+            assert win._apply_hardware_recommendation_for_model(model)["ok"] and win.batch_size_input.value() == used
+    finally:
+        win._batch_typed = typed

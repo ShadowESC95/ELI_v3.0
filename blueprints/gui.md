@@ -47,7 +47,7 @@ flowchart TD
 | File | LOC | Role |
 |---|---:|---|
 | `app.py` | 325 | launcher, load plan for the chosen model, entry `main()` |
-| `main_window/window.py` | 852 | `EliMainWindow` and `main()`, composed from the mixins below |
+| `main_window/window.py` | 854 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 2170 | settings pages and model loading |
 | `main_window/_mixins/chrome_io.py` | 1777 | window chrome, input/output plumbing |
 | `main_window/_mixins/tabs.py` | 1068 | builds the main tabs |
