@@ -148,7 +148,7 @@ class RetrievalMixin:
                     f"(session={getattr(self, 'session_id', None)}).")
                 if conversations:
                     lines_out = []
-                    for i, turn in enumerate(reversed(conversations), 1):
+                    for i, turn in enumerate(conversations, 1):
                         try:
                             from eli.runtime.diagnostic_patterns import should_exclude_turn_from_prompt as _eli_skip_turn
                             if _eli_skip_turn(turn.get("role"), turn.get("content")):
@@ -178,24 +178,6 @@ class RetrievalMixin:
     "previous statements — treat them as things you said, NOT as verified facts, and do "
     "not repeat a claim from them unless separate evidence supports it:\n" +
      "\n".join(lines_out))
-                    try:
-                        _eli_said = [str(t.get("content") or "").strip()
-                                     for t in conversations
-                                     if str(t.get("role") or "").lower() in ("assistant", "eli")
-                                     and str(t.get("content") or "").strip()]
-                        if _eli_said:
-                            _recent = _eli_said[:3]
-                            _quoted = "\n".join(f"  - {s[:220]}" for s in _recent)
-                            context_parts.append(
-                                "YOU HAVE ALREADY SAID THE FOLLOWING — do not repeat any of "
-                                "it, and do not re-ask a question the user has already "
-                                "answered:\n" + _quoted +
-                                "\nRespond to what the user just said. If you have already "
-                                "described your own state or mood, do not describe it again "
-                                "unless they ask."
-                            )
-                    except Exception:
-                        log.debug("[MEMORY] anti-repeat contract skipped", exc_info=True)
             except Exception as e:
                 log.debug(f"[MEMORY] Conversation retrieval failed: {e}")
 
@@ -439,12 +421,8 @@ class RetrievalMixin:
         _reserved = reserved_tokens if reserved_tokens > 0 else int(
             gen.get("max_tokens", 512))
         approx_char_budget = max(800, int((n_ctx - _reserved - 512) * 2.2))
-        if len(full_context) > approx_char_budget:
-            trimmed = full_context[-approx_char_budget:]
-            nl = trimmed.find("\n")
-            if nl > 0:
-                trimmed = trimmed[nl + 1:]
-            full_context = "...[older memory trimmed]\n" + trimmed
+        from eli.cognition.context_budget import trim_memory_context
+        full_context = trim_memory_context(full_context, approx_char_budget)
         log.debug(f"[MEMORY] Final context length: {len(full_context)} chars")
         return full_context
 

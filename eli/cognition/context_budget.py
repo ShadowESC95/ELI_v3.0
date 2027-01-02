@@ -10,8 +10,8 @@ HEADROOM = 0.20
 MIN_MEMORY_CHARS = 400
 _BLOCK_PRIORITY = ("retrieval diagnostics", "what you did on recent turns", "what happened in that period",
                    "passages from documents", "verified stored memories",
-                   "reranked evidence", "recent turns")
-_KEEP_TAIL = ("recent turns",)
+                   "reranked evidence", "recent turns", "active chat history")
+_KEEP_TAIL = ("recent turns", "active chat history")
 
 _RECALL_RE = re.compile(
     r"\b(remember|recall|remind me|what (?:was|were) (?:i|we)|what did (?:i|we)|did i (?:tell|say|mention)|"

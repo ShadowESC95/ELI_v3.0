@@ -25,6 +25,7 @@ is ``news topic-deepen: MORNING_REPORT→CHAT``. Three things combined:
 That rule is gone. A follow-up is now read against what the briefing listed, and only a
 message that picks or names a listed story (or asks to go deeper into one) is one.
 """
+import re
 import time
 
 import pytest
@@ -276,43 +277,40 @@ def test_a_bare_pick_after_a_briefing_follows_that_story_up(briefing_open):
     assert r["meta"]["matched_by"] == "pending_proposal.follow_up"
 
 
-def test_chat_history_labels_elis_own_lines_as_unverified():
-    """A single hallucination became permanent truth.
-
-    ELI invented "you're in the Simulation Lab, the Branch Tree is humming". That turn
-    landed in conversation_turns; on the next session the memory agent retrieved it and
-    ELI restated it verbatim as established fact. `memories` held ZERO rows for those
-    terms and the world state's room was None — recall of its own prior turn was the
-    entire mechanism. memory.py already filters reflections and assistant_insight out
-    of recall for this exact reason; raw chat history bypassed that filter.
-    """
-    import inspect
-    from eli.kernel import engine
-
-    from pathlib import Path as _P
-    src = inspect.getsource(engine) + "".join(
-        f.read_text(encoding="utf-8") for f in sorted(_P(engine.__file__).parent.glob("stages/*.py")))
-    i = src.index("Active chat history (chronological")
-    header = src[i:i + 400]
-    assert "your own" in header.lower(), "ELI's lines are not marked as its own"
-    assert "not as verified facts" in header.lower() or "NOT as verified" in header, (
-        "the history block still presents ELI's assertions as evidence"
-    )
+@pytest.mark.parametrize("turns", [2, 40])
+def test_the_conversation_reaches_the_prompt_in_order_with_elis_lines_marked_as_its_own(turns):
+    """ELI invented "you're in the Simulation Lab, the Branch Tree is humming"; the next session read that turn back
+    and restated it as established fact. The label that says whose words these are was cut off where the window was
+    small, and the turns under "oldest to newest" stood newest first."""
+    from eli.kernel.engine import CognitiveEngine
+    eng = CognitiveEngine()
+    for n in range(turns):
+        role, text = (("user", f"where were we with garden plan {n}") if n % 2 == 0 else
+                      ("assistant", f"You are in the Simulation Lab and the Branch Tree is humming, plan {n}."))
+        assert eng.memory.add_conversation_turn(role, text, session_id=eng.session_id, user_id=eng.user_id)
+    block = eng._retrieve_relevant_memories("shall we start with the herbs, then")
+    history = next(b for b in block.split("\n\n") if b.startswith("Active chat history"))
+    label, *said = history.split("\n")
+    assert "your own previous statements" in label and "NOT as verified facts" in label, label
+    assert "ELI: You are in the Simulation Lab" in said[-1]
+    shown = [int(re.search(r"plan (\d+)", line).group(1)) for line in said]
+    assert shown == list(range(turns - len(shown), turns)), "in order, and the latest are the ones kept"
 
 
 def test_the_retry_is_capped_at_two_generations():
-    """Observed live: 20.1s for one reply (8.4 + 7.9 + 2.9). The handler logged
-    'serving it' while silently generating a third time, because the retry was passed
-    allow_retry=True and raised again."""
-    import inspect
-    from eli.kernel import engine
+    """Observed live: 20.1s for one reply (8.4 + 7.9 + 2.9): the retry could raise again and set off a third."""
+    from eli.kernel.engine import CognitiveEngine
+    eng = CognitiveEngine()
+    said = "The tide table says high water is at four, so the boat can leave the harbour after lunch without any trouble."
+    eng.memory.add_conversation_turn("assistant", said, session_id=eng.session_id, user_id=eng.user_id)
+    made = []
 
-    src = inspect.getsource(engine.CognitiveEngine._yield_with_anti_repeat_guard)
-    i = src.index("_RepeatDetected")
-    tail = src[i:]
-    calls = tail.count("stream_factory(")
-    assert calls <= 2, f"the repeat handler regenerates {calls} times, expected at most 2"
-    assert "allow_retry=False" in tail, "the retry can still raise and trigger a third pass"
+    def stream(brief, context, generation):
+        made.append(generation)
+        yield from (word + " " for word in said.split())
+    out = "".join(eng._yield_with_anti_repeat_guard("and what about the weather on sunday?", stream))
+    assert len(made) == 2 and made[0] is None and made[1]["temperature"] > 0, made
+    assert out.strip(), "a model that only repeats itself still answers"
 
 
 def test_keyword_recall_excludes_elis_own_turns_by_default():
@@ -405,32 +403,6 @@ def test_the_agent_does_not_serve_elis_own_fabrication_back_as_history():
     )
     assert "Simulation Lab" not in ctx and "stress tests" not in ctx, (
         "ELI's own fabrication came back as history"
-    )
-
-
-def test_cross_session_recall_carries_only_the_users_words():
-    """Third attempt at this, after two failed ones.
-
-    The memory agent calls get_recent_conversation WITHOUT a session_id ("full
-    history") and rendered it under "use this when asked about past topics" — so ELI's
-    own fabrications became authoritative history. Recycled verbatim across four days.
-
-    Attempt 1 (v2.1.74): label the block "not verified facts" — an instruction is not a
-    filter; it did not hold.
-    Attempt 2 (v2.1.75): filter search_conversations — real, but the wrong path;
-    keyword recall was never the leak.
-    This: withhold ELI's turns from the cross-session block entirely. Within-session
-    continuity is unaffected (engine.py's block is session-scoped) and the anti-repeat
-    guard fetches assistant turns directly.
-    """
-    import inspect
-    from eli.cognition import agent_bus
-
-    src = inspect.getsource(agent_bus)
-    i = src.index("use when asked about past topics")
-    block = src[max(0, i - 2500):i]
-    assert 'str(t.get("role") or "").lower() != "user"' in block, (
-        "cross-session recall can still surface ELI's own statements as history"
     )
 
 
