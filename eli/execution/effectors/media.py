@@ -88,10 +88,18 @@ def _with_cause(result: Any) -> Any:
 
 
 def _resolve_media_target(target: str | None, command: Optional[str] = None) -> str | None:
-    """Map a user-supplied target string to an MPRIS player name or None."""
+    """The MPRIS player a name stands for: a program, a site, or what a player holds ("pause fallout" paused the song
+    that played beside it). None when nothing open answers to it."""
     if not target:
         return None
     alias = _TARGET_ALIASES.get(target.lower().strip())
+    if alias is None:
+        from eli.integrations.mpris import playerctl_backend as pb
+        try:
+            return pb.player_holding(target, command or "") or pb.resolve_player_target(target, command=command)
+        except Exception:
+            log.debug("player holding %r not read", target, exc_info=True)
+            return None
     if alias == "browser":
         try:
             from eli.integrations.mpris import playerctl_backend as pb
@@ -716,6 +724,11 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
     if t and not _known_target(t):
         return _open_named_site(target, asked)
 
+    if not t and not browser and asked["kind"] in ("title", "track", "episode", "film"):
+        from eli.integrations.mpris import playerctl_backend as pb
+        held = pb.player_holding(asked["search"] or query, "play", paused_title=True)
+        if held:
+            return {**_playerctl("play", held), "action": "PLAY_MEDIA"}
     if not t:
         where = _where_to_play(asked)
         if where is None:

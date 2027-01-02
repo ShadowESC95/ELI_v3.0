@@ -229,15 +229,31 @@ def resolve_player_target(target: Optional[str] = None, command: Optional[str] =
             return str(matches[0]["player"])
 
     if (target or "").strip().lower() in {"browser", "tab", "video", "youtube", "netflix", "primevideo"}:
-        browsers = [
-            info for info in infos
-            if any(str(info.get("player", "")).lower().startswith(b) for b in ("firefox", "chrome", "chromium", "brave"))
-        ]
+        browsers = [info for info in infos if _is_browser(info)]
         if browsers:
             browsers.sort(key=lambda i: _status_rank(str(i.get("status")), command))
             return str(browsers[0]["player"])
 
     return None
+
+
+def _is_browser(info: Dict[str, Any]) -> bool:
+    return str(info.get("player", "")).lower().startswith(("firefox", "chrome", "chromium", "brave"))
+
+
+def player_holding(name: str, command: str, *, paused_title: bool = False) -> Optional[str]:
+    """The player whose artist and title are what `name` says. With none, a browser that `command` changes something
+    in: a site may show another title, a music player shows its own. `paused_title`: only what is paused and, in a music
+    player, named by its title, since an artist's name asks for their music."""
+    from eli.integrations.media.cross_platform import query_matches_track
+    infos = sorted(list_player_infos(), key=lambda i: (_status_rank(str(i.get("status")), command), _priority_rank(str(i.get("player")))))
+    for info in infos:
+        artist, title = str(info.get("artist") or ""), str(info.get("title") or "")
+        if paused_title and (info.get("status") != "paused" or not _is_browser(info) and not query_matches_track(name, "", title)):
+            continue
+        if query_matches_track(name, artist, title):
+            return str(info["player"])
+    return None if paused_title else next((str(i["player"]) for i in infos if _is_browser(i) and not _status_rank(str(i.get("status")), command)), None)
 
 
 def _priority_rank(player: str) -> int:
