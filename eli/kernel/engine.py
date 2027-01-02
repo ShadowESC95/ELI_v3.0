@@ -914,12 +914,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             return 0
 
     def _compact_persona(self) -> str:
+        from eli.cognition.context_budget import head_within
         from eli.core.cognition_tunables import get_tunable
         persona = _load_persona_text().strip()
         window = self._window_chars()
         limit = max(self._PERSONA_MIN_CHARS, int(window * get_tunable("cog.persona_share") / 100)) if window else 0
         if limit and len(persona) > limit:
-            persona = persona[:limit].rstrip() + "\n[persona trimmed]"
+            persona = head_within(persona, limit) + "\n[persona trimmed]"
         return persona
 
     def _quick_smalltalk_response(self, user_input: str) -> Optional[str]:

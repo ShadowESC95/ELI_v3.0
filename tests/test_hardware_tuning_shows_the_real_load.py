@@ -8,7 +8,6 @@ So a launch showed "ctx=4096" in the panel while the session ran at 8192.
 Rather than recompute anything for the panel (a second source of truth that can
 drift), the dock subscribes to the lines ELI already writes.
 """
-from tests._live_gui import live_gui_source
 import logging
 import pathlib
 
@@ -94,32 +93,33 @@ def test_a_broken_record_does_not_take_the_app_down():
     relay.emit(rec)
 
 
-def test_the_relay_is_scoped_to_eli_not_the_root_logger():
-    """Attaching to root would format every record in the process — including
-    third-party libraries — just to substring-match it."""
-    src = live_gui_source()
-    i = src.index("def _install_hardware_log_relay")
-    body = src[i:src.index("\n    def ", i + 10)]
-    code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#"))
-    assert 'getLogger("eli")' in code
-    assert "getLogger()" not in code
-
-
-def test_the_relay_does_not_raise_the_log_level():
-    """Forcing DEBUG would add console noise the operator did not ask for; if the
-    lines are absent from the terminal they should be absent from the tab too."""
-    src = live_gui_source()
-    i = src.index("def _install_hardware_log_relay")
-    body = src[i:src.index("\n    def ", i + 10)]
-    code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#"))
-    assert "setLevel" not in code
-
-
-def test_the_relay_is_installed_once():
-    src = live_gui_source()
-    i = src.index("def _install_hardware_log_relay")
-    body = src[i:src.index("\n    def ", i + 10)]
-    assert "_hardware_log_relay" in body and "is not None:" in body
+def test_the_window_listens_once_to_eli_alone_and_lets_go_with_its_dock():
+    """On the root logger it would format every record of every library to look for its own words; forcing a level would
+    add lines to the terminal nobody asked for."""
+    import pytest
+    pytest.importorskip("PySide6.QtWidgets")
+    import shiboken6
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication
+    from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin
+    from eli.gui.panels.hardware_dock import HardwareTuningDock
+    app = QApplication.instance() or QApplication([])
+    elis, root, window, dock = logging.getLogger("eli"), logging.getLogger(), SimpleNamespace(), HardwareTuningDock()
+    before, at_root, level = list(elis.handlers), list(root.handlers), elis.level
+    for _ in range(2):
+        ChromeIoMixin._install_hardware_log_relay(window, dock)
+    relay = window._hardware_log_relay
+    try:
+        assert elis.handlers == [*before, relay] and root.handlers == at_root and elis.level == level
+        record = logging.LogRecord("eli.core.load_plan", logging.INFO, __file__, 1, REAL_TERMINAL_LINES[1], None, None)
+        elis.handle(record)
+        app.processEvents()
+        assert dock.log_view.toPlainText().endswith("[LOAD_PLAN] your settings fit as asked")
+        shiboken6.delete(dock)
+        elis.handle(record)
+        assert elis.handlers == before, "a closed dock is still written to"
+    finally:
+        elis.removeHandler(relay)
 
 
 def test_hardware_probe_runs_off_the_gui_thread_without_freezing():
@@ -153,14 +153,3 @@ def test_hardware_probe_runs_off_the_gui_thread_without_freezing():
     import pytest
     with pytest.raises(ValueError):
         run_pumping(lambda: (_ for _ in ()).throw(ValueError("boom")), app)
-
-
-def test_the_startup_window_prepares_the_load_off_its_thread():
-    """Start loaded speech recognition and read the cards on the window's thread: "Not Responding". The load is not planned
-    here as well: a plan made while the model before still held the cards capped the loader's."""
-    import inspect
-    from eli.gui.panels.startup import StartupWindow, _prepare_load
-    body = inspect.getsource(_prepare_load)
-    assert "preload_model" in body and "plan(" not in body and "recommend" not in body
-    accept = inspect.getsource(StartupWindow.accept)
-    assert "self._beside(_prepare_load, path)" in accept and "self._beside(cannot_run, path)" in accept

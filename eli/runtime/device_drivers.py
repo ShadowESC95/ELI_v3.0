@@ -1035,6 +1035,10 @@ def install_driver(name: str, timeout: float = 600.0) -> Dict[str, Any]:
     ok, _ = d.available()
     if ok:
         return {"ok": True, "installed": True, "note": "already installed"}
+    from eli.core.netguard import offline_response, should_block_network
+    if should_block_network():
+        refused = offline_response("INSTALL_DRIVER", f"install {d.pip}")
+        return {**refused, "error": refused["content"]}
     pip_target = d.pip
     try:
         proc = subprocess.run(

@@ -41,7 +41,7 @@ class HardwareTuningLogRelay(logging.Handler):
         except RuntimeError:
             self._dock = None
             try:
-                logging.getLogger().removeHandler(self)
+                logging.getLogger("eli").removeHandler(self)
             except Exception:
                 logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
         except Exception:

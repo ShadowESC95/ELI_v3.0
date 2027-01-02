@@ -20,6 +20,7 @@ log = get_logger(__name__)
 _SERVER_MODULES = (
     "fastapi",
     "uvicorn",
+    "websockets.server:ServerProtocol",
     "httpx",
     "paho",
     "zeroconf",
@@ -33,31 +34,42 @@ def _bootstrap_disabled() -> bool:
 
 
 def missing_modules(modules: Sequence[str]) -> list[str]:
+    """Those that do not import. "package.module:Name" also asks for the name, which an older release lacks."""
     out: list[str] = []
-    for name in modules:
-        root = str(name or "").split(".", 1)[0].strip()
-        if not root:
+    for wanted in modules:
+        module, _, name = str(wanted or "").strip().partition(":")
+        if not module:
             continue
         try:
-            importlib.import_module(root)
+            found = importlib.import_module(module if name else module.split(".", 1)[0])
+            if name and not hasattr(found, name):
+                raise ImportError(wanted)
         except Exception:
-            out.append(root)
+            out.append(module.split(".", 1)[0])
     return out
 
 
-def pip_install(*packages: str, quiet: bool = True, timeout_s: int = 600) -> bool:
+def pip_install(*packages: str, timeout_s: int = 600) -> bool:
+    """Install into the Python ELI runs on, unless the net is switched off. A system Python that refuses (PEP 668) is
+    asked once more in the words it wants."""
     if not packages:
         return True
-    cmd = [sys.executable, "-m", "pip", "install"]
-    if quiet:
-        cmd.append("--quiet")
-    cmd.extend(packages)
-    try:
-        subprocess.check_call(cmd, timeout=timeout_s)
-        return True
-    except Exception:
-        log.debug("package_bootstrap: pip install failed for %s", packages, exc_info=True)
+    from eli.core.netguard import should_block_network
+    if should_block_network():
+        log.warning("not installed, the net is off: %s", ", ".join(packages))
         return False
+    cmd = [sys.executable, "-m", "pip", "install", "--quiet", *packages]
+    try:
+        done = subprocess.run(cmd, timeout=timeout_s, capture_output=True, text=True)
+        if done.returncode and "externally-managed-environment" in (done.stderr or ""):
+            done = subprocess.run([*cmd, "--break-system-packages"], timeout=timeout_s, capture_output=True, text=True)
+    except Exception:
+        log.warning("pip did not run for %s", ", ".join(packages), exc_info=True)
+        return False
+    if done.returncode:
+        log.warning("pip could not install %s: %s", ", ".join(packages), (done.stderr or "").strip())
+        return False
+    return True
 
 
 def ensure_server_packages(*, force: bool = False) -> bool:
@@ -71,6 +83,7 @@ def ensure_server_packages(*, force: bool = False) -> bool:
     ok = pip_install(
         "fastapi>=0.110",
         "uvicorn[standard]>=0.27",
+        "websockets>=14.0",
         "httpx>=0.27",
         "paho-mqtt>=1.6,<3",
         "zeroconf>=0.70",
@@ -79,4 +92,7 @@ def ensure_server_packages(*, force: bool = False) -> bool:
         "cryptography>=41",
         "python-multipart>=0.0.9",
     )
+    for name in [m for m in sys.modules if m.split(".", 1)[0] in missing]:
+        del sys.modules[name]
+    importlib.invalidate_caches()
     return ok and not missing_modules(_SERVER_MODULES)

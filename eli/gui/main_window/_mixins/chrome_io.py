@@ -706,52 +706,14 @@ class ChromeIoMixin:
 
         try:
             try:
-                from websockets.server import ServerProtocol  # noqa: F401
-            except ImportError:
-                log.warning("[SERVER] websockets package too old for uvicorn's "
-                            "WebSocket support — upgrading in place")
-                _pip_base = [sys.executable, "-m", "pip", "install", "--quiet",
-                             "--upgrade", "websockets>=14.0"]
-                _upgraded = False
-                try:
-                    subprocess.run(_pip_base, timeout=60, check=True,
-                                    capture_output=True, text=True)
-                    _upgraded = True
-                except subprocess.CalledProcessError as _ws_fix_err:
-                    _stderr = (_ws_fix_err.stderr or "")
-                    if "externally-managed-environment" in _stderr:
-                        try:
-                            subprocess.run(_pip_base + ["--break-system-packages"],
-                                           timeout=60, check=True,
-                                           capture_output=True, text=True)
-                            _upgraded = True
-                        except Exception as _ws_fix_err2:
-                            log.warning("[SERVER] websockets self-upgrade failed even with "
-                                        "--break-system-packages: %s", _ws_fix_err2)
-                    else:
-                        log.warning("[SERVER] websockets self-upgrade failed: %s", _ws_fix_err)
-                except Exception as _ws_fix_err:
-                    log.warning("[SERVER] websockets self-upgrade failed: %s", _ws_fix_err)
-                if _upgraded:
-                    try:
-                        import importlib
-                        import websockets.server as _ws_server
-                        importlib.reload(_ws_server)
-                    except Exception as _ws_fix_err3:
-                        log.warning("[SERVER] websockets reload after upgrade failed: %s",
-                                    _ws_fix_err3)
-                else:
-                    log.warning("[SERVER] could not self-heal websockets — run manually: "
-                                 "%s -m pip install --break-system-packages 'websockets>=14.0'",
-                                 sys.executable)
-
-            try:
                 import uvicorn
+                from websockets.server import ServerProtocol  # noqa: F401  (uvicorn needs 14 or newer)
                 from api.server import app as _app
-            except ImportError as _imp_err:
+            except ImportError as missing:
                 from eli.runtime.package_bootstrap import ensure_server_packages
                 if not ensure_server_packages():
-                    raise _imp_err from None
+                    raise RuntimeError(f"The server needs packages that are not here ({missing}), and they could not "
+                                       "be installed. Installing them needs the net switched on.") from None
                 import uvicorn
                 from api.server import app as _app
             self._srv_uv = uvicorn.Server(uvicorn.Config(

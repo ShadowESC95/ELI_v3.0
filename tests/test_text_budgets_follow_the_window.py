@@ -30,6 +30,10 @@ def test_the_persona_is_trimmed_to_its_share_of_the_window(monkeypatch):
     E2, eng2 = _engine(monkeypatch, 131072)
     big = eng2._compact_persona()
     assert len(small) < 20000 <= len(big)
+    monkeypatch.setattr(E, "_load_persona_text", lambda: "\n\n".join(["Dry and direct, never cruel."] * 900))
+    E, eng = _engine(monkeypatch, 4096)
+    kept = eng._compact_persona()
+    assert kept.endswith("never cruel.\n[persona trimmed]") and len(kept) < 20000, "cut between paragraphs"
 
 
 def test_a_trimmed_persona_ends_where_a_paragraph_does_and_stays_put_from_turn_to_turn():
