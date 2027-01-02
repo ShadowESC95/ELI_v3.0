@@ -596,7 +596,7 @@ chips; ELI tests each card first and uses the processor when a card gets the tes
 
 ## Tested on & known limitations
 
-*Last updated 2027-01-01 (v3.0.205).*
+*Last updated 2027-01-02 (v3.0.206).*
 
 I'd rather tell you exactly what I've run than pretend it's flawless everywhere.
 

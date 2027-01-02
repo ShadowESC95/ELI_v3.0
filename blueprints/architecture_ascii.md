@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               215,973 LOC · 684 files · desktop GUI + web app server               ║
+║               215,996 LOC · 684 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (215,973 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (215,996 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -152,7 +152,7 @@ eli/  (215,973 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── media_runtime.py
 │   └── portable_intent_contract.py
 │
-├── cognition/         26.7k ─── think
+├── cognition/         26.8k ─── think
 │   ├── agent_bus.py    3.4k   15 agents + dispatch
 │   ├── orchestrator.py        12-stage deep retrieval
 │   ├── gguf_inference.py 3.5k · inference_broker.py   model-agnostic inference
@@ -212,7 +212,7 @@ eli/  (215,973 LOC, 684 files)  ·  api/server.py  (FastAPI web app + dashboard)
 ├── body/              0.9k ─── the body map: ELI's own code and the machine (source.py · machine.py)
 │
 ├── tools/              5.9k ─── image_engine · news · document tools
-├── integrations/ 4.0k · licensing/ 4.7k · bundles/ 1.2k · editions/ 0.1k
+├── integrations/ 4.1k · licensing/ 4.7k · bundles/ 1.2k · editions/ 0.1k
 ├── contracts/ 0.2k · cli/ 0.1k · system/ 2.2k · utils/ 2.8k · setup/ 1.2k · onboarding/ 0.7k
 ```
 

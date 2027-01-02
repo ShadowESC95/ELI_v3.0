@@ -6,12 +6,12 @@
 # Blueprint — ELI Architecture
 
 The structural map of ELI v3. File paths, counts and names below were checked against the
-source tree at 3.0.205; where something is only true at runtime it is marked *(runtime)*.
+source tree at 3.0.206; where something is only true at runtime it is marked *(runtime)*.
 
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,973 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
+> **215,996 lines across 684 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
 > 248 capabilities in `capability_manifest.json`, 217 of them routable and 247 in the
 > executor's supported list.
 
@@ -37,20 +37,20 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 35,974 | 103 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,682 | 101 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (231 of the 247 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 25,245 | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
-| `eli/cognition` | 26,748 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
-| `eli/kernel` | 14,799 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
+| `eli/runtime` | 35,983 | 103 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,696 | 101 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (231 of the 247 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 25,247 | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
+| `eli/cognition` | 26,786 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/kernel` | 14,788 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,711 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
 | `eli/perception` | 14,948 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
 | `eli/memory` | 10,741 | 14 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
 | `eli/world` | 7,950 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
-| `eli/plugins` | 6,116 | 33 | Plugin manager, marketplace client, bundled plugins |
+| `eli/plugins` | 6,059 | 33 | Plugin manager, marketplace client, bundled plugins |
 | `eli/tools` | 5,937 | 25 | Image engine, news, capability registry, document tools |
-| `eli/planning` | 5,622 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
+| `eli/planning` | 5,634 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,463 | 12 | LoRA self-training pipeline |
-| `eli/integrations` | 4,037 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
+| `eli/integrations` | 4,053 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
 | `eli/coding` | 2,629 | 16 | `CodeAgent`: plan → search → verify → repair |
 | `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
 | `eli/utils` | 2,810 | 7 | Logging, platform compatibility |
@@ -64,7 +64,7 @@ source tree at 3.0.205; where something is only true at runtime it is marked *(r
 | `eli/cli`, top level | 386 | 4 | Headless REPL, package entry |
 | **total** | **216,162** | **663** | |
 
-The largest files: `eli/kernel/engine.py` (5,227 lines, plus 8,025 lines in the
+The largest files: `eli/kernel/engine.py` (5,221 lines, plus 8,025 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,256:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
 `api/server.py` (5,801), `eli/memory/memory.py` (4,610), `eli/cognition/agent_bus.py` (3,446),

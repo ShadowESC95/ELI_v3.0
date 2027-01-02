@@ -5,6 +5,27 @@ more. For something that is wrong now, see `../common_errors_and_fixes.md`.
 
 ---
 
+## "Pause Fallout" paused Spotify
+
+**Symptom (up to 3.0.205):** a film or a series playing in the browser was named, and the music player was paused, played or resumed.
+**Cause:** the name was read right, and then given up when it was no program's name, so the command went to whichever player was active.
+**Fix (3.0.206):** the player that holds the title named is the one commanded, a browser among them; a title that was paused is resumed
+where it was before ELI asks where to play it.
+
+## A long task was answered with a line about a document, after looking in a log that does not exist
+
+**Symptom (up to 3.0.205):** asked to look into its own mistake, ELI opened a made-up log file and then said it would "not claim the document was read".
+**Cause:** the words "file not found" in the task's report set off a reply made for documents. Every item of a list ("the traces") was
+a thing to do. A model that did not know where something is made up a file for it.
+**Fix (3.0.206):** a task is answered with its own report, a failed action in its own words. Names in a list and what not to do are no steps.
+A file nobody named, and that is not there, is not opened; what ELI did itself is looked for in ELI's own records.
+**Left:** ELI starts such an investigation with its real records, but a local model does not yet bring one this long to an end by itself.
+
+## The number boxes at start-up took no typing
+
+**Symptom (up to 3.0.205):** context and batch could not be typed in the window before ELI opens, and a batch below 128 was not used.
+**Fix (3.0.206):** a click and a number is enough, in every number box, and a small batch is used as typed.
+
 ## A plain question gets "Which sum?" or a report on the speech engine (small models)
 
 **Symptom (up to 3.0.204):** with a small model "what is the capital of France?" was answered "Which sum? Give it to me in
@@ -662,10 +683,10 @@ The **AppImage** is the easiest path: it brings its own Python 3.12 and every Qt
 Arch's own is needed. Take `ELI_v2-<version>-x86_64.AppImage` from the
 [latest release](https://github.com/ShadowESC95/ELI_v2.0/releases/latest), then:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.205
-wget "$U/ELI_v3-3.0.205-x86_64.AppImage"
-chmod +x ELI_v3-3.0.205-x86_64.AppImage
-./ELI_v3-3.0.205-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.206
+wget "$U/ELI_v3-3.0.206-x86_64.AppImage"
+chmod +x ELI_v3-3.0.206-x86_64.AppImage
+./ELI_v3-3.0.206-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place: `--appimage-extract-and-run` unpacks several GB
 into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small `tmpfs`. If you launch it

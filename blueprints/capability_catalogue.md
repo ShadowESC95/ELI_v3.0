@@ -317,7 +317,7 @@ layer that wraps the probabilistic model. Grouped by function:
 
 ---
 
-# Part 3 — `cognition/` module catalogue (57 files, 26.7k lines)
+# Part 3 — `cognition/` module catalogue (57 files, 26.8k lines)
 
 The thinking layer: agents, orchestration, inference, persona, reasoning, governance.
 
@@ -330,7 +330,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
 | `reranker.py` | 218 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 119 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
-| `llm_intent.py` | 575 | LLM intent parsing fallback (GGUF, cached). |
+| `llm_intent.py` | 613 | LLM intent parsing fallback (GGUF, cached). |
 | `action_values.py` | 125 | What an action's arguments may hold, read from their declared words, and a model's lengths, times, days, places and files held to what the user said. |
 
 ## Inference
@@ -376,7 +376,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `kernel/` (the engine + boot) — 14.8k lines
 | Module | LOC | Role |
 |---|---|---|
-| `engine.py` | 5227 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
+| `engine.py` | 5221 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
 | `world_model.py` | 267 | Symbolic self-model: Identity/Runtime/Memory/Goal/Capability states + snapshot/merge. |
 | `pipeline_trace.py` | 67 | Canonical S01–S12 stage names and `log_pipeline_stage()` observability. |
 | `state.py` | 302 | User/runtime state + profile (active user id, name, profile text). |
@@ -434,7 +434,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | Module | LOC | Role |
 |---|---|---|
 | `proactive_daemon.py` | 1225 | Background 10-min loop: pattern/code analysis, habit detect+offer, morning report, error tracking. |
-| `autonomy_scheduler.py` | 257 | One policy-gated tick: due goals, what waits for the owner, new training examples, and in `goal_driven` mode updates and training. |
+| `autonomy_scheduler.py` | 267 | One policy-gated tick: due goals, what waits for the owner, new training examples, and a newer release (looked up once a start, with Net on), which `goal_driven` mode also acts on. |
 | `habits.py` | 282 | Habit detection (timestamp→HH:MM clustering), offer/pending state, disabled-by-default. |
 | `routine_stats.py` | 120 | Circular clustering, routine shift and lapse detection. |
 | `habits_scheduler.py` | 195 | Fires active habits at their time (self-heals legacy rows, once-per-minute dedupe). |
@@ -467,7 +467,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | Module | LOC | Role |
 |---|---|---|
 | `contracts/grounded_control.py` | 176 | Grounded-control synthesis guard (evidence-complete? suppress bad clarifications). |
-| `integrations/mpris/playerctl_backend.py` | 546 | MPRIS2/playerctl media backend (player resolve, transport, status). |
+| `integrations/mpris/playerctl_backend.py` | 562 | MPRIS2/playerctl media backend (player resolve, transport, status). |
 | `integrations/ollama/client.py` | 398 | Optional Ollama backend client. |
 | `system/portable_app_control.py` | 1384 | Cross-platform installed-app discovery + open/close/minimise. |
 | `utils/platform_compat.py` | 2007 | Cross-platform layer (open url/file/app, volume, clipboard, notify, executables). |
@@ -517,7 +517,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `autopilot_debugger.py` | 455 | Autopilot debugger — one loop that turns a failure into a plan. |
 | `ble_light.py` | 224 | BLE light control — the GATT writes ELI never had. |
 | `bt_platform.py` | 1337 | Cross-platform Bluetooth radio detection, recovery, and classic discovery. |
-| `command_splitter.py` | 515 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
+| `command_splitter.py` | 524 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
 | `conversation_thread.py` | 263 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
 | `desktop_launchers.py` | 772 | Redistribution-safe desktop / Start Menu launchers. |
 | `device_drivers.py` | 1060 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
@@ -644,9 +644,9 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/files_notes.py` | 64 | File open/read and the safe screenshot. |
 | `effectors/gaze.py` | 125 | Webcam eye-tracking: status, enable/disable, calibrate, click. |
 | `effectors/input_control.py` | 136 | Keyboard, mouse and clipboard. |
-| `effectors/jobs.py` | 150 | `CHECK_JOB`, `BACKGROUND_JOBS`. |
+| `effectors/jobs.py` | 151 | `CHECK_JOB`, `BACKGROUND_JOBS`. |
 | `effectors/mcp_tools.py` | 98 | `MCP_STATUS`, `MCP_TOOLS`, `MCP_CALL`. |
-| `effectors/media.py` | 1145 | Spotify, YouTube through mpv, MPRIS transport and audio ducking. |
+| `effectors/media.py` | 1158 | Spotify, YouTube through mpv, MPRIS transport and audio ducking. |
 | `effectors/memory_ops.py` | 444 | The store, recall, forget and profile actions over the one `Memory`. |
 | `effectors/misc.py` | 207 | `CHECK_CHRONAL_ALIGNMENT`, `DATA_FABRICATOR`, `SHOW_DIFF`. |
 | `effectors/notes.py` | 114 | `LIST_NOTES`, `NEW_NOTE`, `SEARCH_NOTES`, and the folder `WRITE_NOTE` writes into. |
@@ -789,7 +789,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
 | `goal_execution.py` | 253 | One step of a goal: planned, put to the authority gate, run, recorded. |
-| `work_loop.py` | 1101 | Works a goal step by step until each thing it asks for is shown to be done. |
+| `work_loop.py` | 1103 | Works a goal step by step until each thing it asks for is shown to be done. |
 | `routines.py` | 226 | What the user asks for so regularly that ELI could do it by itself: at a clock time, or whenever they start. |
 | `waiting.py` | 58 | What ELI put forward and the user has not answered yet, from every part of it that asks: habits it could do, steps of the tasks it works through, fixes for its own code. |
 
@@ -934,7 +934,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `panels/gpu_pack.py` | 157 | The engine for this computer's graphics card, as the window ELI starts with shows it: whether one is in use, and the button that fetches, updates or switches it on. |
 | `panels/hardware_dock.py` | 89 | The Hardware Tuning dock: what the tuner chose and, live, the lines ELI writes to its log while a model is loaded. |
 | `panels/load_fit.py` | 398 | The second step of ELI's start: how the chosen model fits this computer. |
-| `panels/model_choice.py` | 358 | Which models ELI uses: the conversation's, from this computer or from Ollama, ELI's voice, the models of its other jobs, the download list and the folders it looks in. |
+| `panels/model_choice.py` | 360 | Which models ELI uses: the conversation's, from this computer or from Ollama, ELI's voice, the models of its other jobs, the download list and the folders it looks in. |
 | `widgets/background.py` | 50 | Slow work beside the window: a function on a thread of its own, and what came of it handed to a widget on the window's thread, the only one that may touch a widget. |
 | `tabs/known_tab.py` | 127 | Memory → What ELI knows: everything ELI keeps about the person, their work and this computer (eli/memory/known.py), to see, put right and take away. |
 
@@ -967,7 +967,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `stages/_common.py` | 363 | Shared primitives of the engine stages. |
 | `stages/fast_actions.py` | 227 | The direct fast path: the actions whose executor result is the answer. |
 | `stages/generation.py` | 2292 | Model generation: chat response, streaming, finalisation. |
-| `stages/guards.py` | 779 | Output and evidence guards shared by the engine and its stages. |
+| `stages/guards.py` | 774 | Output and evidence guards shared by the engine and its stages. |
 | `stages/lifecycle.py` | 419 | Process lifecycle: model init, shutdown, background loops. |
 | `stages/memory_commit.py` | 352 | S12: learning and state commit. |
 | `stages/model_runtime.py` | 26 | Model-runtime access shared by the engine and the generation stage. |

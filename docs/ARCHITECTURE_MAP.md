@@ -1,7 +1,7 @@
 # ELI v3 — architecture map
 
 **Read this before adding anything.** Measured from the **v3** tree at
-3.0.205; the sizes are kept by `tools/refresh_doc_metrics.py`.
+3.0.206; the sizes are kept by `tools/refresh_doc_metrics.py`.
 
 > The layout is v3's own: `kernel/stages/`, `gui/main_window/`, `execution/effectors/`, `execution/routing/`.
 
@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,973 lines** · **684 modules** |
+| `eli/` Python | **215,996 lines** · **684 modules** |
 | `api/server.py` | **5,801 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
@@ -25,21 +25,21 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 103 | 35,974 | grounding, evidence, devices |
-| `eli/execution/` | 101 | 23,682 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 73 | 25,245 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,748 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 14,799 | engine + **`stages/`** + pipeline_trace |
+| `eli/runtime/` | 103 | 35,983 | grounding, evidence, devices |
+| `eli/execution/` | 101 | 23,696 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 73 | 25,247 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,786 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 14,788 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,948 | STT, TTS, vision, gaze |
 | `eli/core/` | 39 | 13,711 | config, netguard, paths, load plan |
 | `eli/memory/` | 14 | 10,741 | memory.py + **retrieval.py**, claims, document index |
 | `eli/world/` | 36 | 7,950 | world, building, games, the feed a body reads |
-| `eli/plugins/` | 33 | 6,116 | bundled plugins |
+| `eli/plugins/` | 33 | 6,059 | bundled plugins |
 | `eli/tools/` | 25 | 5,937 | image engine, registry |
-| `eli/planning/` | 24 | 5,622 | proactive, habits |
+| `eli/planning/` | 24 | 5,634 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,463 | LoRA pipeline |
-| `eli/integrations/` | 18 | 4,037 | Ollama, MCP, media |
+| `eli/integrations/` | 18 | 4,053 | Ollama, MCP, media |
 | `eli/coding/` | 16 | 2,629 | CodeAgent |
 | `eli/utils/` | 7 | 2,810 | platform compatibility |
 | `eli/system/` | 5 | 2,188 | opening and controlling programs, named files |
@@ -53,7 +53,7 @@
 Largest single modules:
 
 ```
- 5,227  eli/kernel/engine.py
+ 5,221  eli/kernel/engine.py
  4,256  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
  4,610  eli/memory/memory.py

@@ -34,7 +34,7 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,973 lines across 684 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
+**215,996 lines across 684 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
 an embedded dashboard) and **649 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
@@ -42,7 +42,7 @@ an embedded dashboard) and **649 test files** under `tests/`.
 | `gui/` | 25.2k | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
 | `execution/` | 23.7k | 101 | `routing/` reads a message, `effectors/` carry the actions out |
 | `runtime/` | 36.0k | 103 | grounding, evidence, introspection, surfaces, daemons |
-| `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
+| `cognition/` | 26.8k | 57 | agent bus, orchestrator, inference, persona, modes |
 | `kernel/` | 14.8k | 23 | the engine composed from `stages/` mixins, pipeline tracing |
 | `core/` | 13.7k | 39 | paths, settings, hardware profile |
 | `perception/` | 14.9k | 36 | vision, STT, TTS, OS control |
@@ -51,7 +51,7 @@ an embedded dashboard) and **649 test files** under `tests/`.
 | `plugins/` | 6.1k | 33 | plugin manager, marketplace client |
 | `planning/` | 5.6k | 24 | proactive daemon, habits, queues |
 | `learning/` | 3.5k | 12 | LoRA self-training |
-| `integrations/` | 4.0k | 18 | Ollama, MCP, cross-platform media |
+| `integrations/` | 4.1k | 18 | Ollama, MCP, cross-platform media |
 | `coding/` | 2.6k | 16 | the coding agent |
 | `setup/`, `utils/`, `licensing/`, `world/`, `system/`, `contracts/`, `onboarding/`, `editions/`, `cli/`, top level | 10.8k | 94 | installer, helpers, licensing, world model, portable control |
 

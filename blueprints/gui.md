@@ -58,7 +58,7 @@ flowchart TD
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
 | `labs/` (16 modules) | 5.8k | the Labs sub-tabs; `report_tab.py` is the largest (3212) |
 | `panels/startup.py` | 154 | the start-up window: step 1 the models, step 2 how the model fits this computer |
-| `panels/model_choice.py` | 358 | the models page, step 1 of the start-up window and Settings ▸ Models |
+| `panels/model_choice.py` | 360 | the models page, step 1 of the start-up window and Settings ▸ Models |
 | `panels/model_catalogue.py`, `panels/model_jobs.py` | 461 | the models to download, and the models of ELI's other jobs |
 | `panels/load_fit.py` | 398 | step 2: the load plan in plain words (`core/load_plan_words.py`) and what may be changed |
 | `panels/gpu_pack.py` | 157 | the graphics engine's row: installed, missing, switched off |
