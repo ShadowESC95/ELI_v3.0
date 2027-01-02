@@ -55,9 +55,9 @@ def test_the_solver_tells_its_stages_and_its_code_and_a_stop_ends_it(tmp_path):
     done = solve(Watch(lambda kind, text: told.append((kind, text))))
     assert done.code.startswith("def twice")
     stages = [text for kind, text in told if kind == STAGE]
-    assert stages[:3] == ["Making a plan", "Writing the code", "Writing the code"] and "Running it" in stages
+    assert stages[:3] == ["Making a plan", "Writing the code", "Running it"]
     first = told.index((WRITING, ""))
-    assert "".join(t for k, t in told[first + 1:told.index((WRITING, ""), first + 1)] if k == PIECE).startswith("def twice")
+    assert "".join(t for k, t in told[first + 1:] if k == PIECE).startswith("def twice")
     stopped = Watch(lambda *_: None)
     stopped.stop()
     assert "stopped by the user" in solve(stopped).message

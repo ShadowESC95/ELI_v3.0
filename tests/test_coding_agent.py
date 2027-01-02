@@ -229,6 +229,53 @@ def test_agent_repairs_via_search_and_records_fix():
         assert bm.stats()["total_fixes"] >= 1
 
 
+def _in_parts(tries):
+    """A model that splits the job in two, gets one part wrong, and puts it right when it is shown what failed."""
+    tests = ("import candidate, sys\nok = sum([candidate.double(2) == 4, candidate.total([1, 2]) == 3])\n"
+             "print(f'ELI_TESTS: {ok}/2')\nsys.exit(0 if ok == 2 else 1)\n")
+    double, total = "def double(x):\n    return x * 2\n", "def total(xs):\n    return sum(xs)\n"
+
+    def generate(prompt, system="", **k):
+        low = prompt.lower()
+        if "harness" in low:
+            return tests
+        if "previous attempt" in low or "rejected" in low:
+            tries.append(prompt)
+            return double + "\n\n" + total
+        return double + "\n\n" + total.replace("sum(xs)", "0")
+    return generate
+
+
+def test_parts_that_do_not_pass_together_are_improved_and_not_handed_over(monkeypatch, tmp_path):
+    """A joined job at 0.66 was given as finished: half its tests failed."""
+    from eli.coding import plan_graph
+    from types import SimpleNamespace
+    tries = []
+    joined = "def double(x):\n    return x * 2\n\n\ndef total(xs):\n    return 0\n"
+    monkeypatch.setattr(plan_graph, "solve_dag", lambda *a, **k: SimpleNamespace(
+        combined_code=joined, order=["double", "total"], to_dict=lambda: {}))
+    r = CodeAgent(generate=_in_parts(tries), bug_memory=BugMemory(db_path=tmp_path / "b.sqlite3")).solve(
+        "Write double(x) and total(xs).", beam=1, max_iterations=3)
+    assert r.solved and "sum(xs)" in r.code, (r.score, r.message)
+    assert tries and "return 0" in tries[0], "the search starts from the parts already written"
+
+
+def test_the_first_code_written_is_tried_and_not_written_again():
+    """The code its tests were written for was thrown away, and as much written again."""
+    wrote = []
+
+    def generate(prompt, system="", **k):
+        if "harness" in prompt.lower():
+            return "import candidate, sys\nprint('ELI_TESTS: 1/1')\nsys.exit(0)\n"
+        if "runnable code" in prompt and "REJECTED" not in prompt:
+            wrote.append(prompt)
+        return "def one():\n    return 1\n\n\ndef main():\n    print(one())\n"
+    with tempfile.TemporaryDirectory() as td:
+        r = CodeAgent(generate=generate, bug_memory=BugMemory(db_path=Path(td) / "b.sqlite3")).solve(
+            "Write one() returning 1.", beam=1, use_dag=False)
+    assert r.solved and len(wrote) == 1, len(wrote)
+
+
 def test_search_prefers_the_node_whose_refinements_improve():
     """UCT: a node's value is what trying from it yielded, not the score it gave itself."""
     from eli.coding.search import _select_ucb
